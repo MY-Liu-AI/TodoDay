@@ -1,0 +1,589 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>记账本 · 月报 Demo</title>
+<style>
+  /* 与 frontend/src/styles/planner.css 同一套设计变量（浅色默认） */
+  :root {
+    --bg: #f6f8f8; --panel: #fff; --raised: #f3f5f4;
+    --ink: #202622; --muted: #656d68; --faint: #737b76;
+    --line: #e3e7e4; --line-soft: #edf0ee;
+    --accent: oklch(0.49 0.085 185); --accent-ink: #fff; --accent-soft: #e4f2ef;
+    --neg: #a74636;
+    --r-sm: 8px; --r-md: 12px;
+    --sans: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+    --ease: cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: var(--sans); background: var(--bg); color: var(--ink); display: flex; min-height: 100vh; font-size: 14px; line-height: 1.6; }
+  button { font-family: inherit; cursor: pointer; }
+  input { font-family: inherit; font-size: 13.5px; color: var(--ink); }
+  .num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+
+  .side { width: 216px; flex: none; background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; padding: 20px 12px; position: sticky; top: 0; height: 100vh; }
+  .brand { font-size: 17px; font-weight: 700; letter-spacing: .02em; padding: 6px 12px 22px; }
+  .brand em { color: var(--accent); font-style: normal; }
+  .nav { display: flex; flex-direction: column; gap: 2px; }
+  .nav button { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 0; background: none; border-radius: var(--r-sm); color: var(--muted); font-size: 14px; text-align: left; }
+  .nav button:hover { background: var(--raised); color: var(--ink); }
+  .nav button.is-active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  .side-foot { margin-top: auto; font-size: 11px; color: var(--faint); padding: 0 12px; line-height: 1.8; }
+
+  main { flex: 1; min-width: 0; padding: 28px clamp(20px, 4vw, 56px) 120px; max-width: 920px; }
+  .overline { font-size: 11px; letter-spacing: .18em; color: var(--faint); }
+  h1 { font-size: 24px; margin-top: 2px; }
+  .motto { font-size: 12.5px; color: var(--faint); margin-bottom: 14px; }
+  .motto b { color: var(--muted); font-weight: 600; }
+
+  .vs { display: inline-flex; gap: 2px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 3px; margin-bottom: 16px; }
+  .vs button { border: 0; background: none; padding: 6px 16px; border-radius: 7px; font-size: 13px; color: var(--muted); }
+  .vs button.is-active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+
+  .monthbar { display: flex; align-items: center; gap: 10px; margin-bottom: 16px; flex-wrap: wrap; }
+  .monthbar .mtitle { font-size: 16px; font-weight: 600; min-width: 108px; text-align: center; }
+  .icon-btn { width: 32px; height: 32px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--panel); color: var(--muted); transition: all .16s var(--ease); }
+  .icon-btn:hover:not(:disabled) { color: var(--accent); border-color: var(--accent); }
+  .icon-btn:disabled { opacity: .4; cursor: not-allowed; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; font-size: 12px; border: 1px solid var(--line); color: var(--muted); background: var(--panel); }
+  .chip.accent { border-color: transparent; background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-md); padding: 18px 20px; margin-bottom: 14px; }
+  .card h2 { font-size: 15px; margin-bottom: 12px; }
+  .card h2 .hint { font-size: 12px; color: var(--faint); font-weight: 400; margin-left: 6px; }
+
+  /* 指标带 */
+  .inds { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; margin-bottom: 14px; }
+  .ind { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-md); padding: 12px 14px; }
+  .ind .l { font-size: 11.5px; color: var(--faint); }
+  .ind .v { font-size: 19px; font-weight: 600; margin: 1px 0; }
+  .ind .s { font-size: 10.5px; color: var(--faint); line-height: 1.5; }
+
+  /* 报表（利润表 / 现金流量表共用） */
+  .fsec { font-size: 12px; color: var(--faint); letter-spacing: .08em; margin: 10px 0 2px; }
+  .frow { display: grid; grid-template-columns: 1fr 130px 220px; gap: 10px; align-items: baseline; padding: 4px 0; font-size: 13.5px; }
+  .frow .fnote { font-size: 11.5px; color: var(--faint); text-align: right; }
+  .frow .amt { text-align: right; }
+  .frow.item > span:first-child { padding-left: 18px; color: var(--muted); }
+  .frow.sub { border-top: 1px solid var(--line-soft); font-weight: 600; }
+  .frow.total { border-top: 1px solid var(--line); font-weight: 600; }
+  .frow.grand { border-top: 2px solid var(--ink); font-weight: 700; font-size: 14.5px; padding-top: 8px; margin-top: 2px; }
+  .tag { font-style: normal; font-size: 10.5px; color: var(--accent); background: var(--accent-soft); border-radius: 999px; padding: 1px 8px; margin-left: 6px; }
+  .up { color: var(--accent); font-weight: 600; }
+  .down { color: var(--neg); font-weight: 600; }
+  .dim { color: var(--faint); }
+
+  /* 资产负债表 */
+  .bsrow { display: grid; grid-template-columns: 1fr 110px 130px 110px; gap: 10px; align-items: center; padding: 4px 0; font-size: 13.5px; }
+  .bsrow > span:nth-child(2), .bsrow > span:nth-child(4) { text-align: right; }
+  .bsrow.head { font-size: 11.5px; color: var(--faint); border-bottom: 1px solid var(--line); padding-bottom: 6px; }
+  .bsrow.head > span:nth-child(3) { text-align: right; }
+  .bsgroup { font-size: 12px; color: var(--faint); letter-spacing: .08em; margin: 10px 0 2px; }
+  .bsrow .bsname { padding-left: 14px; color: var(--muted); }
+  .bsrow input { width: 100%; border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; text-align: right; font-family: var(--mono); font-size: 13px; outline: 0; background: var(--bg); }
+  .bsrow input:focus { border-color: var(--accent); background: var(--panel); }
+  .bsrow.sub { border-top: 1px solid var(--line-soft); font-weight: 600; }
+  .bsrow.total { border-top: 1px solid var(--line); font-weight: 600; }
+  .bsrow.grand { border-top: 2px solid var(--ink); font-weight: 700; padding-top: 8px; margin-top: 2px; }
+  .recon { margin-top: 12px; padding: 10px 14px; border: 1px dashed var(--line); border-radius: var(--r-md); background: var(--bg); font-size: 12.5px; color: var(--muted); }
+  .recon b { color: var(--ink); }
+  .nwhist { margin-top: 8px; font-size: 12px; color: var(--faint); }
+
+  /* 预算执行 */
+  .bsummary { font-size: 13px; color: var(--muted); margin-bottom: 12px; display: flex; gap: 14px; flex-wrap: wrap; }
+  .bsummary b { color: var(--ink); font-weight: 600; }
+  .mrow { display: grid; grid-template-columns: 44px 1fr 240px; gap: 12px; align-items: center; padding: 5px 0; }
+  .mrow .bname { font-size: 13px; }
+  .btrack { height: 10px; background: var(--raised); border-radius: 999px; overflow: hidden; }
+  .bfill { height: 100%; border-radius: 999px; }
+  .mrow .bnum { font-size: 12px; color: var(--muted); text-align: right; }
+  .neg { color: var(--neg); font-style: normal; font-weight: 600; }
+  .bout { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line-soft); font-size: 12.5px; color: var(--faint); }
+  .baction { margin-top: 12px; display: flex; justify-content: flex-end; }
+
+  .g2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .g2 .card { margin-bottom: 14px; }
+
+  .srow { display: grid; grid-template-columns: 40px 1fr 128px; gap: 10px; align-items: center; padding: 4px 0; }
+  .srow .sname { font-size: 13px; }
+  .strack { height: 12px; background: var(--raised); border-radius: 4px; overflow: hidden; }
+  .sfill { height: 100%; border-radius: 4px; }
+  .srow .snum { font-size: 12px; color: var(--muted); text-align: right; }
+
+  .trow { display: grid; grid-template-columns: 22px 1fr auto; gap: 10px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line-soft); }
+  .trow:first-of-type { border-top: 0; }
+  .trow .rank { font-family: var(--mono); font-size: 12px; color: var(--faint); }
+  .trow .tname { font-size: 13.5px; }
+  .trow .tname .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
+  .trow .tname .tdate { font-size: 11.5px; color: var(--faint); margin-left: 8px; }
+  .trow .tamt { font-size: 13.5px; font-weight: 600; }
+  .tfoot { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line-soft); font-size: 12px; color: var(--faint); }
+
+  .legend { display: flex; gap: 16px; font-size: 12px; color: var(--muted); margin-bottom: 8px; }
+  .legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+  .legend .lline { width: 16px; height: 2px; border-radius: 1px; vertical-align: 3px; background: var(--accent); }
+  .ax { font-size: 10px; fill: var(--faint); font-family: var(--mono); }
+  .tcap { font-size: 11.5px; color: var(--faint); margin-top: 6px; }
+
+  .promise { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; padding: 10px 14px; border: 1px dashed var(--line); border-radius: var(--r-md); background: var(--bg); font-size: 13.5px; flex-wrap: wrap; }
+  .promise .sub { color: var(--faint); font-size: 12.5px; }
+  .ok { color: var(--accent); font-weight: 600; }
+  .actrow { display: flex; gap: 8px; }
+  .actrow input[type=text] { flex: 1; border: 1px solid var(--line); border-radius: var(--r-sm); padding: 8px 11px; outline: 0; min-width: 0; }
+  .actrow input[type=text]:focus { border-color: var(--accent); }
+  .checkrow { display: flex; gap: 6px; align-items: center; font-size: 12px; color: var(--muted); margin-top: 8px; }
+
+  .hintcard { border: 1px dashed var(--line); border-radius: var(--r-md); background: var(--panel); padding: 16px 20px; font-size: 13px; color: var(--muted); margin-bottom: 14px; }
+
+  .primary { background: var(--accent); color: var(--accent-ink); border: 0; border-radius: var(--r-sm); padding: 9px 18px; font-size: 14px; font-weight: 600; }
+  .ghost { background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: var(--r-sm); padding: 7px 12px; font-size: 13px; }
+  .ghost:hover { border-color: var(--accent); color: var(--accent); }
+  .hidden { display: none !important; }
+
+  .toast { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%) translateY(20px); opacity: 0; pointer-events: none; background: var(--ink); color: #fff; padding: 10px 14px; border-radius: 10px; font-size: 13px; display: flex; gap: 14px; align-items: center; transition: all .22s var(--ease); z-index: 20; }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); pointer-events: auto; }
+
+  @media (max-width: 860px) {
+    .inds { grid-template-columns: 1fr 1fr; }
+    .g2 { grid-template-columns: 1fr; }
+    .frow { grid-template-columns: 1fr 110px; }
+    .frow .fnote { display: none; }
+    .bsrow { grid-template-columns: 1fr 90px 110px; }
+    .bsrow > span:nth-child(4) { display: none; }
+    .mrow { grid-template-columns: 40px 1fr; }
+    .mrow .bnum { grid-column: 2; text-align: left; }
+  }
+</style>
+</head>
+<body>
+<aside class="side">
+  <div class="brand">专注<em>.</em> 任务</div>
+  <nav class="nav">
+    <button>我的计划</button>
+    <button>目标</button>
+    <button>习惯</button>
+    <button>番茄专注</button>
+    <button>统计</button>
+    <button>复盘</button>
+    <button class="is-active">记账本</button>
+    <button>设置</button>
+  </nav>
+  <div class="side-foot">月报概念演示 v2 · 内嵌示例数据<br>所有操作只改页面状态</div>
+</aside>
+
+<main>
+  <div class="overline">LEDGER · MONTHLY REPORT</div>
+  <h1>记账本</h1>
+  <div class="motto"><b>月结三张表：利润表、资产负债表、现金流量表，自动算好。</b>你只对本月的余额、定一个动作。</div>
+
+  <div class="vs">
+    <button onclick="toast('演示聚焦「月报」视图')">账本总览</button>
+    <button onclick="toast('演示聚焦「月报」视图')">分类预算</button>
+    <button class="is-active">月报</button>
+  </div>
+
+  <div class="monthbar">
+    <button class="icon-btn" id="prevM" onclick="shiftMonth(-1)">‹</button>
+    <div class="mtitle" id="mTitle"></div>
+    <button class="icon-btn" id="nextM" onclick="shiftMonth(1)">›</button>
+    <span class="chip accent" id="mStatus"></span>
+    <span class="chip" id="mChip2"></span>
+  </div>
+
+  <div id="vClosed"></div>
+  <div id="vOpen" class="hidden"></div>
+
+  <div class="card">
+    <h2>近 6 个月 <span class="hint">收入 / 支出 / 储蓄率（右轴）· 悬停柱子看精确值</span></h2>
+    <div class="legend">
+      <span><i style="background:#9dcdbc"></i>收入</span>
+      <span><i style="background:#e3e7e4;border:1px solid #cbd2cd"></i>支出</span>
+      <span><i class="lline"></i>储蓄率</span>
+    </div>
+    <div id="trend"></div>
+    <div class="tcap">2026-08 未记收入：储蓄率不算、折线断点——缺口如实，不硬凑。当月进行中，不入图。</div>
+  </div>
+</main>
+
+<div class="toast" id="toast"><span id="toastMsg"></span></div>
+
+<script>
+/* ───────── 工具（口径与 frontend/src/lib/ledger.js 同源） ───────── */
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const fmt = fen => '¥' + (fen / 100).toLocaleString('zh-CN', { maximumFractionDigits: 2 });
+const fmtI = fen => '¥' + Math.round(fen / 100).toLocaleString('en-US');
+const yuan = fen => Math.round(fen / 100).toLocaleString('en-US');           // 报表内金额（表头注明单位：元）
+const fmtW = fen => '¥' + (fen / 1000000).toFixed(1) + '万';                  // 大数缩写（chip 用）
+const signed = fen => (fen >= 0 ? '+' : '−') + yuan(Math.abs(fen));
+const mom = (cur, prev) => prev > 0 ? Math.round((cur - prev) / prev * 1000) / 10 : null;
+const momTxt = (cur, prev) => { const m = mom(cur, prev); return m === null ? '—' : (m > 0 ? '+' : '') + m + '%'; };
+const prevKey = k => { const [y, m] = k.split('-').map(Number); return m === 1 ? (y - 1) + '-12' : y + '-' + String(m - 1).padStart(2, '0'); };
+const nextKey = k => { const [y, m] = k.split('-').map(Number); return m === 12 ? (y + 1) + '-01' : y + '-' + String(m + 1).padStart(2, '0'); };
+const titleOf = k => { const [y, m] = k.split('-'); return y + '年' + parseInt(m, 10) + '月'; };
+
+/* 六分类与色板（数据编码，与日历分类色同源；条上用深一号保证可读） */
+const CATS = [
+  { name: '住房', color: '#358570' }, { name: '餐饮', color: '#b76b35' },
+  { name: '购物', color: '#bc5c53' }, { name: '交通', color: '#7a8790' },
+  { name: '娱乐', color: '#25869c' }, { name: '其他', color: '#978018' },
+];
+/* 资产负债表账户清单（用户可增删；分组固定四类） */
+const BS_GROUPS = [
+  { name: '流动资产', items: ['招行活期', '余额宝'] },
+  { name: '投资资产', items: ['基金账户', '股票账户'] },
+  { name: '固定资产', items: ['自住房', '车'] },
+];
+const DEBT_ITEMS = ['房贷', '信用卡'];
+const BS_FLAT = []; BS_GROUPS.forEach(g => g.items.forEach(n => BS_FLAT.push({ g: g.name, n })));
+
+/* ───────── 示例数据（分；三张表全链路自洽、对账式逐月配平） ───────── */
+const MONTHS = {
+  '2026-08': { status: 'closed', inc: null,
+    cats: { '住房': 620000, '餐饮': 252000, '购物': 128000, '交通': 74000, '娱乐': 136000, '其他': 40000 },
+    budgets: { '住房': 620000, '餐饮': 250000, '购物': 150000, '交通': 80000, '娱乐': 60000 },
+    top: [['房贷月供', 620000, '08/01', '住房'], ['演唱会门票', 88000, '08/16', '娱乐'], ['朋友聚餐', 42000, '08/22', '餐饮']],
+    bs: null, cf: null, recon: null },
+  '2026-09': { status: 'closed',
+    inc: { active: [['工资', 1800000, '09/05 到账'], ['副业·设计私单', 120000, '09/19']],
+           passive: [['利息·余额宝', 8000, ''], ['股息·股票分红', 23000, '09/20']] },
+    cats: { '住房': 620000, '餐饮': 245000, '购物': 138000, '交通': 68000, '娱乐': 79000, '其他': 110000 },
+    budgets: { '住房': 620000, '餐饮': 250000, '购物': 150000, '交通': 80000, '娱乐': 60000 },
+    top: [['房贷月供', 620000, '09/01', '住房'], ['运动鞋', 69900, '09/13', '购物'], ['聚餐', 32000, '09/20', '餐饮']],
+    bs: { cur: { '招行活期': 3000000, '余额宝': 2660000, '基金账户': 8200000, '股票账户': 4050000, '自住房': 210000000, '车': 12000000 },
+          prev: null, debtCur: { '房贷': 152820000, '信用卡': 280000 }, debtPrev: null },
+    cf: { op: 1311000, opNote: '收入到账 19,510 − 日常支出 6,400', inv: -200000, invNote: '买入基金 2,000', fin: -620000, finNote: '房贷月供', cashDelta: 491000, cashNote: '现金类账户变动（首个记录月，无对账基数）' },
+    recon: null },
+  '2026-10': { status: 'closed',
+    inc: { active: [['工资', 1800000, '10/05 到账'], ['副业·设计私单', 120000, '10/16']],
+           passive: [['利息·余额宝', 8000, ''], ['股息·股票分红', 23000, '10/21']] },
+    cats: { '住房': 620000, '餐饮': 261000, '购物': 149000, '交通': 72000, '娱乐': 84000, '其他': 170000 },
+    budgets: { '住房': 620000, '餐饮': 250000, '购物': 150000, '交通': 80000, '娱乐': 60000 },
+    top: [['房贷月供', 620000, '10/01', '住房'], ['机械键盘', 89900, '10/14', '购物'], ['游戏', 64800, '10/02', '娱乐']],
+    bs: { cur: { '招行活期': 3050000, '余额宝': 2700000, '基金账户': 8420000, '股票账户': 4130000, '自住房': 210000000, '车': 12000000 },
+          prev: { '招行活期': 3000000, '余额宝': 2660000, '基金账户': 8200000, '股票账户': 4050000, '自住房': 210000000, '车': 12000000 },
+          debtCur: { '房贷': 152410000, '信用卡': 280000 }, debtPrev: { '房贷': 152820000, '信用卡': 280000 } },
+    cf: { op: 1215000, opNote: '收入到账 19,510 − 日常支出 7,360', inv: -505000, invNote: '买入基金 3,000 · 买入股票 2,050', fin: -620000, finNote: '房贷月供', cashDelta: 90000, cashNote: '活期 +500 · 余额宝 +400' },
+    recon: { save: 595000, principal: 410000, float: -205000 } },
+  '2026-11': { status: 'closed',
+    inc: { active: [['工资', 1800000, '11/05 到账'], ['副业·设计私单', 120000, '11/18']],
+           passive: [['利息·余额宝', 8500, ''], ['股息·股票分红', 25500, '11/20']] },
+    cats: { '住房': 620000, '餐饮': 238000, '购物': 187000, '交通': 64000, '娱乐': 52000, '其他': 93000 },
+    budgets: { '住房': 620000, '餐饮': 250000, '购物': 120000, '交通': 80000, '娱乐': 60000 },
+    top: [['房贷月供', 620000, '11/01', '住房'], ['羽绒服', 129900, '11/11', '购物'], ['部门聚餐', 36800, '11/15', '餐饮']],
+    bs: { cur: { '招行活期': 3350000, '余额宝': 2800000, '基金账户': 8700000, '股票账户': 4220000, '自住房': 210000000, '车': 12000000 },
+          prev: { '招行活期': 3050000, '余额宝': 2700000, '基金账户': 8420000, '股票账户': 4130000, '自住房': 210000000, '车': 12000000 },
+          debtCur: { '房贷': 152000000, '信用卡': 280000 }, debtPrev: { '房贷': 152410000, '信用卡': 280000 } },
+    cf: { op: 1320000, opNote: '收入到账 19,540 − 日常支出 6,340', inv: -300000, invNote: '买入基金 2,000 · 买入股票 1,000', fin: -620000, finNote: '房贷月供', cashDelta: 400000, cashNote: '活期 +3,000 · 余额宝 +1,000' },
+    recon: { save: 700000, principal: 410000, float: 70000 } },
+  '2026-12': { status: 'open', through: '12/02', inc: null,
+    cats: { '住房': 620000, '餐饮': 9600, '交通': 2200 },
+    budgets: { '住房': 620000, '餐饮': 250000, '购物': 120000, '交通': 80000, '娱乐': 60000 } },
+};
+const incTotal = m => m.inc ? [...m.inc.active, ...m.inc.passive].reduce((a, r) => a + r[1], 0) : null;
+const expOf = m => Object.values(m.cats).reduce((a, b) => a + b, 0); // 支出 = 六分类之和（单一事实源，渲染时写入 m.exp）
+const passiveTotal = m => m.inc ? m.inc.passive.reduce((a, r) => a + r[1], 0) : null;
+const bsSums = bs => {
+  const g = BS_GROUPS.map(gr => gr.items.reduce((a, n) => a + (bs.cur[n] || 0), 0));
+  const liq = g[0], inv = g[1], assets = g.reduce((a, b) => a + b, 0);
+  const debt = DEBT_ITEMS.reduce((a, n) => a + (bs.debtCur[n] || 0), 0);
+  return { g, liq, inv, assets, debt, net: assets - debt };
+};
+/* 近 6 个完整月趋势（08 未记收入 → null，折线断点） */
+const TREND = [
+  ['2026-06', 1831000, 1280000], ['2026-07', 1831000, 1360000], ['2026-08', null, 1250000],
+  ['2026-09', 1951000, 1260000], ['2026-10', 1951000, 1356000], ['2026-11', 1954000, 1254000],
+];
+/* 每月一个动作：M 月定的动作，M+1 月财报回看 */
+const actions = { '2026-10': { text: '给常花的分类设上月度预算', outcome: 'done', note: '10/28 设好 5 个分类预算' } };
+
+const ORDER = ['2026-08', '2026-09', '2026-10', '2026-11', '2026-12'];
+let cur = '2026-11';
+
+/* ───────── 指标带（由三张表推导） ───────── */
+function freeLevel(r) { return r < 10 ? '依赖型' : r < 30 ? '起步型' : r < 70 ? '成长型' : r < 100 ? '接近自由' : '财务自由'; }
+function indsHtml(m) {
+  const inc = incTotal(m), save = inc !== null ? inc - m.exp : null;
+  const rate = inc > 0 ? save / inc * 100 : null;
+  const free = inc !== null ? passiveTotal(m) / m.exp * 100 : null;
+  const s = m.bs ? bsSums(m.bs) : null;
+  const cell = (id, l, v, s2) => `<div class="ind"><div class="l">${l}</div><div class="v num" id="${id}">${v}</div><div class="s">${s2}</div></div>`;
+  return `<div class="inds">` +
+    cell('indSave', '储蓄率', rate === null ? '—' : rate.toFixed(1) + '%', '结余 ÷ 收入') +
+    cell('indFree', '财务自由度', free === null ? '—' : free.toFixed(1) + '%', free === null ? '被动收入 ÷ 支出' : `被动收入 ÷ 支出 · ${freeLevel(free)}`) +
+    cell('indEmg', '应急金', s ? (s.liq / m.exp).toFixed(1) + ' 个月' : '—', '流动资产 ÷ 本月支出 · 健康线 3–6') +
+    cell('indDebt', '资产负债率', s ? (s.debt / s.assets * 100).toFixed(1) + '%' : '—', '负债 ÷ 资产') +
+    cell('indInv', '投资占比', s ? (s.inv / s.assets * 100).toFixed(1) + '%' : '—', '投资资产 ÷ 总资产') +
+    `</div>`;
+}
+
+/* ───────── 利润表 ───────── */
+function incomeCard(m, key) {
+  const p = MONTHS[prevKey(key)];
+  const pInc = p ? incTotal(p) : null, pExp = p ? p.exp : null;
+  const inc = incTotal(m);
+  const frow = (cls, name, amt, note) => `<div class="frow ${cls}"><span>${name}</span><span class="amt num">${amt}</span><span class="fnote">${note || ''}</span></div>`;
+  let h = `<div class="card"><h2>利润表 <span class="hint">收付实现 · 来自记账流水（收入带主动/被动标记）</span></h2><div class="fs"><div class="fsec">收入</div>`;
+  if (!m.inc) {
+    h += frow('', '未记收入', '<span class="dim">—</span>', '这个月没记进账——不显示 ¥0，结余与储蓄率不算');
+  } else {
+    const act = m.inc.active.reduce((a, r) => a + r[1], 0), pas = passiveTotal(m);
+    h += frow('sub', '主动收入', fmtI(act), '劳动所得');
+    m.inc.active.forEach(r => { h += frow('item', esc(r[0]), fmtI(r[1]), r[2]); });
+    h += frow('sub', `被动收入<span class="tag">财务自由度分子</span>`, fmtI(pas), '钱生钱：利息 / 股息 / 房租');
+    m.inc.passive.forEach(r => { h += frow('item', esc(r[0]), fmtI(r[1]), r[2]); });
+    h += frow('total', '收入合计', fmtI(inc), pInc ? '环比 ' + momTxt(inc, pInc) : '环比 —');
+  }
+  h += `<div class="fsec">支出</div>`;
+  h += frow('total', '支出合计（六分类，明细见下方结构）', fmtI(m.exp), pExp ? '环比 ' + momTxt(m.exp, pExp) : '环比 —');
+  h += inc === null
+    ? frow('grand', '本月结余', '<span class="dim">—</span>', '无收入基数')
+    : frow('grand', '本月结余', fmtI(inc - m.exp), `储蓄率 ${((inc - m.exp) / inc * 100).toFixed(1)}%`);
+  return h + `</div></div>`;
+}
+
+/* ───────── 资产负债表（本月列可编辑，全表实时重算） ───────── */
+function bsCard(m, key) {
+  if (!m.bs) return `<div class="card"><h2>资产负债表 <span class="hint">快照口径：每月对一次总数</span></h2>
+    <div class="hintcard" style="margin:0">该月没有快照——快照从 2026-09 开始。不补填历史，从下一次月结开始对。</div></div>`;
+  const bs = m.bs, s = bsSums(bs);
+  const prevS = bs.prev ? (() => { const b2 = { cur: bs.prev, debtCur: bs.debtPrev }; return bsSums(b2); })() : null;
+  const cell4 = (name, prevV, inputHtml, deltaHtml, cls) =>
+    `<div class="bsrow ${cls || ''}"><span class="${cls ? '' : 'bsname'}">${name}</span><span class="num">${prevV}</span><span>${inputHtml}</span><span class="num">${deltaHtml}</span></div>`;
+  let h = `<div class="card"><h2>资产负债表 <span class="hint">快照口径：每月对一次总数 · 固定资产按估值手填，不自动折旧 · 单位：元</span></h2>
+    <div class="bsrow head"><span>项目</span><span>上月</span><span>本月（可改）</span><span>变动</span></div>`;
+  let idx = 0;
+  BS_GROUPS.forEach((g, gi) => {
+    h += `<div class="bsgroup">资产 · ${g.name}</div>`;
+    g.items.forEach(n => {
+      const i = idx++, pv = bs.prev ? yuan(bs.prev[n] || 0) : '—';
+      const d = bs.prev ? signed((bs.cur[n] || 0) - (bs.prev[n] || 0)) : '—';
+      h += cell4(esc(n), pv, `<input type="number" id="bsi${i}" value="${(bs.cur[n] || 0) / 100}" oninput="recalcBS('${key}')">`, `<span id="bsd${i}">${d}</span>`);
+    });
+    h += `<div class="bsrow sub"><span>${g.name}小计</span><span class="num">${prevS ? yuan(prevS.g[gi]) : '—'}</span><span class="num" style="text-align:right" id="bss${gi}">${yuan(s.g[gi])}</span><span></span></div>`;
+  });
+  h += `<div class="bsrow total"><span>资产合计</span><span class="num">${prevS ? yuan(prevS.assets) : '—'}</span><span class="num" style="text-align:right" id="bsTA">${yuan(s.assets)}</span><span></span></div>`;
+  h += `<div class="bsgroup">负债</div>`;
+  DEBT_ITEMS.forEach((n, di) => {
+    const pv = bs.debtPrev ? yuan(bs.debtPrev[n] || 0) : '—';
+    const d = bs.debtPrev ? signed((bs.debtCur[n] || 0) - (bs.debtPrev[n] || 0)) : '—';
+    h += cell4(esc(n), pv, `<input type="number" id="bsdIn${di}" value="${(bs.debtCur[n] || 0) / 100}" oninput="recalcBS('${key}')">`, `<span id="bsdd${di}">${d}</span>`);
+  });
+  h += `<div class="bsrow total"><span>负债合计</span><span class="num">${prevS ? yuan(prevS.debt) : '—'}</span><span class="num" style="text-align:right" id="bsTD">${yuan(s.debt)}</span><span></span></div>`;
+  h += `<div class="bsrow grand"><span>净资产（资产 − 负债）</span><span class="num">${prevS ? yuan(prevS.net) : '—'}</span><span class="num" style="text-align:right" id="bsNet">${yuan(s.net)}</span><span class="num ${prevS && s.net >= prevS.net ? 'up' : 'down'}" id="bsNetD">${prevS ? signed(s.net - prevS.net) : '—'}</span></div>`;
+  h += `<div class="recon" id="reconLine"></div>`;
+  const hist = ORDER.filter(k => MONTHS[k].bs && k <= key).map(k => { const b = MONTHS[k].bs; return `${parseInt(k.slice(5), 10)}月 ${fmtW(bsSums(b).net)}`; });
+  if (hist.length > 1) h += `<div class="nwhist">净资产：${hist.join(' → ')}</div>`;
+  return h + `</div>`;
+}
+function recalcBS(key) {
+  const m = MONTHS[key]; if (!m || !m.bs) return;
+  const bs = m.bs;
+  BS_FLAT.forEach((it, i) => { const el = $('bsi' + i); if (!el) return; const v = parseFloat(el.value); if (!isNaN(v)) bs.cur[it.n] = Math.round(v * 100); });
+  DEBT_ITEMS.forEach((n, di) => { const el = $('bsdIn' + di); if (!el) return; const v = parseFloat(el.value); if (!isNaN(v)) bs.debtCur[n] = Math.round(v * 100); });
+  const s = bsSums(bs), prevS = bs.prev ? bsSums({ cur: bs.prev, debtCur: bs.debtPrev }) : null;
+  BS_GROUPS.forEach((g, gi) => { $('bss' + gi).textContent = yuan(s.g[gi]); });
+  BS_FLAT.forEach((it, i) => { const el = $('bsd' + i); if (el) el.textContent = bs.prev ? signed((bs.cur[it.n] || 0) - (bs.prev[it.n] || 0)) : '—'; });
+  DEBT_ITEMS.forEach((n, di) => { const el = $('bsdd' + di); if (el) el.textContent = bs.debtPrev ? signed((bs.debtCur[n] || 0) - (bs.debtPrev[n] || 0)) : '—'; });
+  $('bsTA').textContent = yuan(s.assets); $('bsTD').textContent = yuan(s.debt); $('bsNet').textContent = yuan(s.net);
+  const nd = prevS ? s.net - prevS.net : null;
+  const ndEl = $('bsNetD'); ndEl.textContent = nd === null ? '—' : signed(nd); ndEl.className = 'num ' + (nd !== null && nd >= 0 ? 'up' : 'down');
+  /* 指标带联动 */
+  const inc = incTotal(m), rate = inc > 0 ? (inc - m.exp) / inc * 100 : null;
+  $('indEmg').textContent = (s.liq / m.exp).toFixed(1) + ' 个月';
+  $('indDebt').textContent = (s.debt / s.assets * 100).toFixed(1) + '%';
+  $('indInv').textContent = (s.inv / s.assets * 100).toFixed(1) + '%';
+  /* 对账式：净资产变动 = 结余 + 本金偿还 + 投资浮动；编辑余额产生的差额摆在水面 */
+  const rl = $('reconLine');
+  if (!m.recon) { rl.innerHTML = '首个快照月：对账从 10 月起（需要上月余额作基数）。'; return; }
+  const r = m.recon, expect = r.save + r.principal + r.float, diff = nd - expect;
+  rl.innerHTML = `对账：<b>净资产变动 ${signed(nd)}</b> ＝ 本月结余 ${signed(r.save)} ＋ 房贷本金偿还 ${signed(r.principal)} ＋ 投资浮动 ${signed(r.float)}` +
+    (diff === 0 ? ' ✓ 配平' : ` ＋ <b>差额 ${signed(diff)}</b>（你改过的余额与推导值的差，来自未记现金或估值变化——摆在水面，不藏）`);
+}
+
+/* ───────── 现金流量表 ───────── */
+function cfCard(m) {
+  if (!m.cf) return `<div class="card"><h2>现金流量表 <span class="hint">经营 / 投资 / 筹资</span></h2>
+    <div class="hintcard" style="margin:0">该月现金流量表无法生成：未记收入。缺口如实——不用支出倒推收入。</div></div>`;
+  const c = m.cf;
+  const frow = (name, v, note, cls) => `<div class="frow ${cls || ''}"><span>${name}</span><span class="amt num ${v >= 0 ? 'up' : 'down'}">${signed(v)}</span><span class="fnote">${note}</span></div>`;
+  const check = m.recon ? `✓ 与现金类账户余额变动对平（${signed(c.cashDelta)} ＝ ${signed(c.cashDelta)}）` : '现金净变动 ' + signed(c.cashDelta) + '（首个记录月，无对账基数）';
+  return `<div class="card"><h2>现金流量表 <span class="hint">收付实现 · 月供全额列筹资（其中本金在资产负债表表现为负债减少）</span></h2><div class="fs">
+    ${frow('经营活动', c.op, c.opNote)}
+    ${frow('投资活动', c.inv, c.invNote)}
+    ${frow('筹资活动', c.fin, c.finNote)}
+    ${frow('现金净变动', c.cashDelta, c.cashNote, 'grand')}
+  </div><div class="recon">${check}</div></div>`;
+}
+
+/* ───────── 预算执行（口径 = ledger.js budgetSummary） ───────── */
+function budgetRows(m) {
+  return CATS.filter(c => m.budgets[c.name] != null).map(c => {
+    const b = m.budgets[c.name], s = m.cats[c.name] || 0, p = b > 0 ? Math.round(s / b * 100) : 0;
+    const over = s - b;
+    return `<div class="mrow"><span class="bname">${c.name}</span>
+      <div class="btrack"><div class="bfill" style="width:${Math.min(p, 100)}%;background:${c.color}"></div></div>
+      <span class="bnum num">${fmtI(s)} / ${fmtI(b)} · ${p}%${over > 0 ? ` <em class="neg">超 ${fmtI(over)}</em>` : ''}</span></div>`;
+  }).join('');
+}
+function budgetCard(m, isOpen) {
+  const budgeted = new Set(Object.keys(m.budgets));
+  const total = Object.values(m.budgets).reduce((a, b) => a + b, 0);
+  const inSpent = Object.entries(m.cats).filter(([k]) => budgeted.has(k)).reduce((a, [, v]) => a + v, 0);
+  const outSpent = Object.entries(m.cats).filter(([k]) => !budgeted.has(k)).reduce((a, [, v]) => a + v, 0);
+  const outCount = Object.keys(m.cats).filter(k => !budgeted.has(k)).length;
+  const left = total - inSpent;
+  const inc = incTotal(m), net = inc === null ? null : inc - m.exp;
+  return `<div class="card"><h2>${isOpen ? '本月预算盘' : '预算执行'} <span class="hint">长期月度预算，按${isOpen ? '本月至今' : '本月'}花费考核</span></h2>
+    <div class="bsummary"><span>预算合计 <b class="num">${fmtI(total)}</b></span>
+      <span>预算内已花 <b class="num">${fmtI(inSpent)}</b></span>
+      ${left >= 0 ? `<span>预算内还能花 <b class="num">${fmtI(left)}</b></span>` : `<span class="neg">预算内已超 ${fmtI(-left)}</span>`}</div>
+    ${budgetRows(m)}
+    ${outSpent ? `<div class="bout">另有 <b class="num">${fmtI(outSpent)}</b> 花在没设预算的 ${outCount} 个分类（${Object.keys(m.cats).filter(k => !budgeted.has(k)).join('、')}）——预算外的边界如实单列</div>` : ''}
+    ${!isOpen && net > 0 ? `<div class="baction"><button class="ghost" onclick="toast('演示：将打开「目标」创建并预填 ${fmtI(net)}，未真的建成')">把本月结余 ${fmtI(net)} 立成存钱目标</button></div>` : ''}
+  </div>`;
+}
+
+/* ───────── 支出结构 + 大额 ───────── */
+function structureCard(m) {
+  const rows = CATS.map(c => ({ ...c, amt: m.cats[c.name] || 0 })).sort((a, b) => b.amt - a.amt);
+  const total = rows.reduce((a, r) => a + r.amt, 0);
+  const max = rows[0].amt || 1;
+  return `<div class="card"><h2>支出结构 <span class="hint">六分类 · 数据编码色</span></h2>
+    ${rows.map(r => `<div class="srow"><span class="sname">${r.name}</span>
+      <div class="strack"><div class="sfill" style="width:${Math.round(r.amt / max * 100)}%;background:${r.color}"></div></div>
+      <span class="snum num">${fmtI(r.amt)} · ${total ? (Math.round(r.amt / total * 1000) / 10) : 0}%</span></div>`).join('')}
+  </div>`;
+}
+function topCard(m) {
+  const sum = m.top.reduce((a, t) => a + t[1], 0);
+  return `<div class="card"><h2>大额支出 <span class="hint">单笔 Top 3</span></h2>
+    ${m.top.map((t, i) => { const c = CATS.find(x => x.name === t[3]);
+      return `<div class="trow"><span class="rank">${i + 1}</span>
+        <span class="tname"><span class="dot" style="background:${c.color}"></span>${esc(t[0])}<span class="tdate">${t[2]} · ${t[3]}</span></span>
+        <span class="tamt num">${fmtI(t[1])}</span></div>`; }).join('')}
+    <div class="tfoot">三笔合计 <b class="num">${fmtI(sum)}</b> · 占总支出 ${Math.round(sum / m.exp * 100)}%</div>
+  </div>`;
+}
+
+/* ───────── 闭环：上月动作回看 + 本月一个动作 ───────── */
+function actionCard(m, key) {
+  const prevA = actions[prevKey(key)];
+  const a = actions[key];
+  const nm = parseInt(nextKey(key).slice(5), 10);
+  const review = prevA
+    ? `<span class="sub">上月定的动作</span><b>「${esc(prevA.text)}」</b>${prevA.outcome === 'done' ? `<span class="ok">✓ 已完成 · ${esc(prevA.note)}</span>` : prevA.outcome === 'miss' ? '<span class="neg">✗ 未完成</span>' : '<span class="sub">进行中</span>'}`
+    : `<span class="sub">上月没有定动作</span>`;
+  return `<div class="card"><h2>每月一个动作 <span class="hint">财报的落点是一个动作，不是建议清单</span></h2>
+    <div class="promise">${review}</div>
+    <div class="actrow"><input type="text" id="actText" placeholder="例如：发薪日定投 ¥500 红利基金，把财务自由度做到 5%" value="${a ? esc(a.text) : ''}"></div>
+    <label class="checkrow"><input type="checkbox" id="actTask" checked> 保存时建成 ${nm}月1日 的任务（重复保存不会建第二条）</label>
+    <div style="display:flex;justify-content:flex-end;margin-top:10px"><button class="primary" onclick="saveAction('${key}')">${a ? '更新动作' : '保存本月动作'}</button></div>
+  </div>`;
+}
+function saveAction(key) {
+  const text = $('actText').value.trim();
+  if (!text) { toast('先写下这个月唯一的一个动作'); return; }
+  const mkTask = $('actTask').checked;
+  actions[key] = { text, outcome: null, note: '' };
+  render();
+  const nm = parseInt(nextKey(key).slice(5), 10);
+  toast(mkTask ? `已保存。「${text}」已建成 ${nm}月1日 的任务，${nm}月财报回看` : '已保存');
+}
+
+/* ───────── 已月结月份 ───────── */
+function renderClosed(m, key) {
+  $('vClosed').innerHTML =
+    indsHtml(m) +
+    incomeCard(m, key) +
+    bsCard(m, key) +
+    cfCard(m) +
+    budgetCard(m, false) +
+    `<div class="g2">${structureCard(m)}${topCard(m)}</div>` +
+    actionCard(m, key);
+  if (m.bs) recalcBS(key);
+}
+
+/* ───────── 进行中月份 ───────── */
+function renderOpen(m) {
+  const inSpent = Object.entries(m.cats).filter(([k]) => m.budgets[k] != null).reduce((a, [, v]) => a + v, 0);
+  const total = Object.values(m.budgets).reduce((a, b) => a + b, 0);
+  $('vOpen').innerHTML = `
+    <div class="inds" style="grid-template-columns:repeat(4,1fr)">
+      <div class="ind"><div class="l">至今支出</div><div class="v num">${fmtI(m.exp)}</div><div class="s">截至 ${m.through}</div></div>
+      <div class="ind"><div class="l">收入</div><div class="v dim">未到账</div><div class="s">工资通常 5 号到</div></div>
+      <div class="ind"><div class="l">预算内已花</div><div class="v num">${fmtI(inSpent)}</div><div class="s">预算合计 ${fmtI(total)}</div></div>
+      <div class="ind"><div class="l">三张表</div><div class="v dim">月结后生成</div><div class="s">月中不出正式口径</div></div>
+    </div>
+    ${budgetCard(m, true)}
+    <div class="hintcard">这个月还在进行中——月结（${titleOf(cur)}末）后自动生成三张表：资产负债表只需对一次各账户余额，现金流量表自动推导。财报只读「完整月」，不拿半截数据下结论。</div>`;
+}
+
+/* ───────── 趋势图（SVG，手写无依赖） ───────── */
+function renderTrend() {
+  const W = 660, H = 226, L = 44, R = 44, T = 14, B = 28, pw = W - L - R, ph = H - T - B;
+  const maxM = 2000000, maxR = 60;
+  const yM = v => T + ph - (v / maxM) * ph, yR = r => T + ph - (r / maxR) * ph;
+  const gw = pw / TREND.length;
+  let s = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;display:block">`;
+  [0, 1000000, 2000000].forEach(v => {
+    s += `<line x1="${L}" x2="${W - R}" y1="${yM(v)}" y2="${yM(v)}" stroke="${v === 0 ? 'var(--line)' : 'var(--line-soft)'}"/>`;
+    s += `<text x="${L - 6}" y="${yM(v) + 3}" text-anchor="end" class="ax">${v === 0 ? '0' : (v / 1000000) + '万'}</text>`;
+  });
+  [0, 30, 60].forEach(r => { s += `<text x="${W - R + 6}" y="${yR(r) + 3}" class="ax">${r}%</text>`; });
+  TREND.forEach((d, i) => {
+    const [k, inc, exp] = d, cx = L + i * gw + gw / 2;
+    if (inc === null) {
+      s += `<rect x="${cx - 25}" y="${yM(0) - 46}" width="22" height="46" fill="none" stroke="var(--line)" stroke-dasharray="3 3" rx="3"><title>${titleOf(k)}：未记收入</title></rect>`;
+      s += `<text x="${cx - 14}" y="${yM(0) - 52}" text-anchor="middle" class="ax">未记</text>`;
+    } else {
+      s += `<g><title>${titleOf(k)} 收入 ${fmtI(inc)}</title><rect x="${cx - 25}" y="${yM(inc)}" width="22" height="${yM(0) - yM(inc)}" fill="#9dcdbc" rx="3"/></g>`;
+    }
+    s += `<g><title>${titleOf(k)} 支出 ${fmtI(exp)}</title><rect x="${cx + 3}" y="${yM(exp)}" width="22" height="${yM(0) - yM(exp)}" fill="#e3e7e4" stroke="#cbd2cd" rx="3"/></g>`;
+    s += `<text x="${cx}" y="${H - 8}" text-anchor="middle" class="ax">${parseInt(k.slice(5), 10)}月</text>`;
+  });
+  const pt = i => { const d = TREND[i]; return d[1] === null ? null : [L + i * gw + gw / 2, yR((d[1] - d[2]) / d[1] * 100)]; };
+  [[0, 1], [3, 4, 5]].forEach(seg => {
+    const pts = seg.map(pt).filter(Boolean);
+    s += `<polyline points="${pts.map(p => p.join(',')).join(' ')}" fill="none" stroke="var(--accent)" stroke-width="2"/>`;
+    pts.forEach((p, j) => {
+      const r = (TREND[seg[j]][1] - TREND[seg[j]][2]) / TREND[seg[j]][1] * 100;
+      s += `<circle cx="${p[0]}" cy="${p[1]}" r="3" fill="var(--accent)"/>`;
+      s += `<text x="${p[0]}" y="${p[1] - 7}" text-anchor="middle" class="ax" style="fill:var(--accent);font-weight:600">${r.toFixed(1)}%</text>`;
+    });
+  });
+  $('trend').innerHTML = s + '</svg>';
+}
+
+/* ───────── 主渲染 ───────── */
+function shiftMonth(n) {
+  const i = ORDER.indexOf(cur) + n;
+  if (i < 0 || i >= ORDER.length) return;
+  cur = ORDER[i]; render();
+}
+function render() {
+  const m = MONTHS[cur], open = m.status === 'open';
+  m.exp = expOf(m);
+  $('mTitle').textContent = titleOf(cur);
+  $('prevM').disabled = ORDER.indexOf(cur) === 0;
+  $('nextM').disabled = ORDER.indexOf(cur) === ORDER.length - 1;
+  $('mStatus').textContent = open ? `进行中 · 截至 ${m.through}` : '已月结';
+  $('mChip2').textContent = open ? '月结后出三张表'
+    : m.bs ? '净资产 ' + fmtW(bsSums(m.bs).net)
+    : (m.inc ? '暂无快照' : '未记收入');
+  $('vClosed').classList.toggle('hidden', open);
+  $('vOpen').classList.toggle('hidden', !open);
+  if (open) renderOpen(m); else renderClosed(m, cur);
+  renderTrend();
+}
+
+/* ───────── toast ───────── */
+let toastTimer;
+function toast(msg) { $('toastMsg').textContent = msg; $('toast').classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => $('toast').classList.remove('show'), 4200); }
+
+render();
+</script>
+</body>
+</html>

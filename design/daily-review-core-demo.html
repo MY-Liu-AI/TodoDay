@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>每日复盘 · 分类一行 Demo</title>
+<style>
+  /* 与 frontend/src/styles/planner.css 同一套设计变量（浅色默认） */
+  :root {
+    --bg: #f6f8f8; --panel: #fff; --raised: #f3f5f4;
+    --ink: #202622; --muted: #656d68; --faint: #737b76;
+    --line: #e3e7e4; --line-soft: #edf0ee;
+    --accent: oklch(0.49 0.085 185); --accent-ink: #fff; --accent-soft: #e4f2ef;
+    --neg: #a74636; --warn: #876322;
+    --h0: #edf0ed; --h1: #cce9df; --h2: #9dcdbc; --h3: #5fa995; --h4: var(--accent);
+    --r-sm: 8px; --r-md: 12px;
+    --sans: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+    --ease: cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: var(--sans); background: var(--bg); color: var(--ink); display: flex; min-height: 100vh; font-size: 14px; line-height: 1.6; }
+  button { font-family: inherit; cursor: pointer; }
+  input { font-family: inherit; font-size: 13.5px; color: var(--ink); }
+  .num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+
+  .side { width: 216px; flex: none; background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; padding: 20px 12px; position: sticky; top: 0; height: 100vh; }
+  .brand { font-size: 17px; font-weight: 700; letter-spacing: .02em; padding: 6px 12px 22px; }
+  .brand em { color: var(--accent); font-style: normal; }
+  .nav { display: flex; flex-direction: column; gap: 2px; }
+  .nav button { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 0; background: none; border-radius: var(--r-sm); color: var(--muted); font-size: 14px; text-align: left; }
+  .nav button:hover { background: var(--raised); color: var(--ink); }
+  .nav button.is-active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  .side-foot { margin-top: auto; font-size: 11px; color: var(--faint); padding: 0 12px; line-height: 1.8; }
+
+  main { flex: 1; min-width: 0; padding: 28px clamp(20px, 5vw, 64px) 120px; max-width: 780px; }
+  .overline { font-size: 11px; letter-spacing: .18em; color: var(--faint); }
+  h1 { font-size: 24px; margin-top: 2px; }
+  .motto { font-size: 12.5px; color: var(--faint); margin-bottom: 16px; }
+  .motto b { color: var(--muted); font-weight: 600; }
+
+  .datebar { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; }
+  .datebar .day-title { font-size: 16px; font-weight: 600; min-width: 150px; text-align: center; }
+  .icon-btn { width: 32px; height: 32px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--panel); color: var(--muted); transition: all .16s var(--ease); }
+  .icon-btn:hover:not(:disabled) { color: var(--accent); border-color: var(--accent); }
+  .icon-btn:disabled { opacity: .4; cursor: not-allowed; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; font-size: 12px; border: 1px solid var(--line); color: var(--muted); background: var(--panel); }
+  .chip.accent { border-color: transparent; background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+
+  /* 事实条（只读） */
+  .facts { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+  .fact { background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; font-size: 12px; color: var(--muted); position: relative; cursor: default; }
+  .fact b { color: var(--ink); font-weight: 600; }
+  .fact .src { position: absolute; right: 10px; top: -22px; font-size: 10.5px; color: var(--faint); background: var(--panel); border: 1px solid var(--line); padding: 1px 7px; border-radius: 6px; opacity: 0; transition: opacity .16s; white-space: nowrap; pointer-events: none; }
+  .fact:hover .src { opacity: 1; }
+
+  /* 昨日承诺 */
+  .promise { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; padding: 10px 14px; border: 1px dashed var(--line); border-radius: var(--r-md); background: var(--panel); font-size: 13.5px; flex-wrap: wrap; }
+  .ok { color: var(--accent); font-weight: 600; }
+  .bad { color: var(--neg); font-weight: 600; }
+
+  /* 分类卡 */
+  .lane { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-md); padding: 14px 18px; margin-bottom: 12px; }
+  .lane .head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+  .lane .head .name { font-size: 15px; font-weight: 600; }
+  .lane .head .meta { font-size: 11.5px; color: var(--faint); }
+  .lane .head .x { margin-left: auto; border: 0; background: none; color: var(--faint); font-size: 12px; padding: 2px 4px; border-radius: 6px; }
+  .lane .head .x:hover { color: var(--neg); background: #fbf1ef; }
+  .lane .today { display: flex; gap: 8px; align-items: center; }
+  .lane .today input { flex: 1; border: 1px solid var(--line); border-radius: var(--r-sm); padding: 8px 11px; outline: 0; background: var(--bg); min-width: 0; }
+  .lane .today input:focus { border-color: var(--accent); background: var(--panel); }
+  .hist { margin-top: 10px; border-top: 1px solid var(--line-soft); }
+  .hist .row { display: grid; grid-template-columns: 52px 1fr; gap: 10px; padding: 6px 0; border-top: 1px solid var(--line-soft); font-size: 13px; }
+  .hist .row:first-child { border-top: 0; }
+  .hist .row .d { font-family: var(--mono); font-size: 11px; color: var(--faint); padding-top: 2px; }
+  .hist .more { font-size: 11.5px; color: var(--faint); padding: 4px 0 2px; }
+
+  .addlane { display: flex; gap: 8px; align-items: center; padding: 12px 4px; }
+  .addlane input { flex: 1; border: 1px dashed var(--line); border-radius: var(--r-sm); padding: 8px 11px; outline: 0; background: none; min-width: 0; }
+  .addlane input:focus { border-color: var(--accent); }
+
+  .tmr { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-md); padding: 14px 18px; margin: 14px 0 12px; }
+  .tmr label.t { font-size: 13px; color: var(--muted); display: block; margin-bottom: 6px; }
+  .tmr .row { display: flex; gap: 8px; }
+  .tmr input[type=text] { flex: 1; border: 1px solid var(--line); border-radius: var(--r-sm); padding: 8px 11px; outline: 0; min-width: 0; }
+  .tmr input[type=text]:focus { border-color: var(--accent); }
+  .tmr .checkrow { display: flex; gap: 6px; align-items: center; font-size: 12px; color: var(--muted); margin-top: 8px; }
+
+  .primary { background: var(--accent); color: var(--accent-ink); border: 0; border-radius: var(--r-sm); padding: 9px 18px; font-size: 14px; font-weight: 600; }
+  .ghost { background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: var(--r-sm); padding: 7px 12px; font-size: 13px; }
+  .ghost:hover { border-color: var(--accent); color: var(--accent); }
+  .ghost.small { padding: 4px 10px; font-size: 12.5px; }
+
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-md); padding: 18px 20px; margin-bottom: 14px; }
+  .card h2 { font-size: 15px; margin-bottom: 10px; }
+  .card h2 .hint { font-size: 12px; color: var(--faint); font-weight: 400; }
+  .pastrow { display: grid; grid-template-columns: 72px 1fr; gap: 10px; padding: 7px 0; border-top: 1px solid var(--line-soft); font-size: 13.5px; }
+  .pastrow:first-of-type { border-top: 0; }
+  .pastrow .c { color: var(--accent); font-weight: 600; }
+  .empty { color: var(--faint); font-size: 13px; padding: 8px 0; }
+
+  .toast { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%) translateY(20px); opacity: 0; pointer-events: none; background: var(--ink); color: #fff; padding: 10px 14px; border-radius: 10px; font-size: 13px; display: flex; gap: 14px; align-items: center; transition: all .22s var(--ease); z-index: 20; }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); pointer-events: auto; }
+  .toast button { background: none; border: 0; color: #9ddcc7; font-weight: 600; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<aside class="side">
+  <div class="brand">专注<em>.</em> 任务</div>
+  <nav class="nav">
+    <button>我的计划</button>
+    <button>目标</button>
+    <button>习惯</button>
+    <button>番茄专注</button>
+    <button>统计</button>
+    <button class="is-active">复盘</button>
+    <button>记账本</button>
+    <button>设置</button>
+  </nav>
+  <div class="side-foot">分类一行模型演示 · 内嵌示例数据<br>所有操作只改页面状态</div>
+</aside>
+
+<main>
+  <div class="overline">REPLAY · LINES</div>
+  <h1>复盘</h1>
+  <div class="motto"><b>每个分类留一行今天，给明天留一件事。</b>分类只是箩筐，没有机制。</div>
+
+  <div class="datebar">
+    <button class="icon-btn" onclick="shiftDay(-1)">‹</button>
+    <div class="day-title" id="dayTitle"></div>
+    <button class="icon-btn" id="nextDay" onclick="shiftDay(1)">›</button>
+    <span class="chip accent" id="streakChip"></span>
+    <span class="chip" id="savedChip"></span>
+  </div>
+
+  <!-- 今天 -->
+  <div id="v-today">
+    <div class="facts" id="facts"></div>
+    <div class="promise" id="promiseBar"></div>
+    <div id="lanes"></div>
+    <div class="addlane">
+      <input type="text" id="newCat" placeholder="＋ 新分类，例如「项目A」「健身」「股市」" onkeydown="if(event.key==='Enter')addCat()">
+      <button class="ghost small" onclick="addCat()">添加</button>
+    </div>
+    <div class="tmr">
+      <label class="t">明天最重要的一件事 <span style="color:var(--faint)">（全局只有这一句，明晚回看）</span></label>
+      <div class="row">
+        <input type="text" id="f-tmr" placeholder="只写一件" oninput="tmrVal=this.value">
+      </div>
+      <label class="checkrow"><input type="checkbox" id="f-mktask" checked> 保存时建成明天的任务（重复保存不会建第二条）</label>
+    </div>
+    <div style="display:flex;justify-content:flex-end"><button class="primary" onclick="save()">保存今日复盘</button></div>
+  </div>
+
+  <!-- 过去某天 -->
+  <div id="v-past" class="hidden">
+    <div class="card">
+      <h2>这一天的记录 <span class="hint">回看只读</span></h2>
+      <div id="pastList"></div>
+    </div>
+  </div>
+</main>
+
+<div class="toast" id="toast"><span id="toastMsg"></span><button id="toastUndo" class="hidden">撤销</button></div>
+
+<script>
+/* ───────── 工具 ───────── */
+const TODAY = '2026-11-11';
+const D = s => new Date(s + 'T00:00:00');
+// 本地时区格式化：toISOString() 会转 UTC，在东八区把所有日期往前挪一天
+const fmt = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const addDays = (s, n) => { const d = D(s); d.setDate(d.getDate() + n); return fmt(d); };
+const WK = ['日','一','二','三','四','五','六'];
+const cn = s => { const d = D(s); return `${d.getMonth()+1}月${d.getDate()}日 周${WK[d.getDay()]}`; };
+const md = s => s.slice(5).replace('-', '/');
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const last14 = Array.from({length: 14}, (_, i) => addDays(TODAY, i - 13));
+
+/* ───────── 示例数据 ───────── */
+// 分类：只有名字和「一行提示语」，没有任何专属机制
+let cats = [
+  { id: 1, name: '工作', hint: '做成了什么 / 卡在哪', entries: {
+    '2026-11-10': '方案第二章写完，比计划晚半天',
+    '2026-11-09': '下午被三个会切碎，深度工作只有 1 小时',
+    '2026-11-08': '评审会前没看材料，被问到数据时卡住',
+    '2026-11-07': '把周报模板改成可复用的，省半小时',
+    '2026-11-06': '等别人接口等了整个下午',
+  }},
+  { id: 2, name: '生活', hint: '值得记的一件小事', entries: {
+    '2026-11-10': '跑了 5 公里，配速 6 分 20',
+    '2026-11-09': '又刷手机到 1 点，上午没精神',
+    '2026-11-08': '晚饭自己做了，没点外卖',
+  }},
+  { id: 3, name: '学习', hint: '今天读到 / 学到的一点东西', entries: {
+    '2026-11-10': '「拉伸区」那段对应到我的健身计划',
+    '2026-11-07': 'Go 的 embed 用法过了一遍',
+  }},
+];
+// 每天只留一句给明天；次日按任务状态自动回看
+const promises = { '2026-11-10': { text: '写完方案第二章', done: true, at: '14:32' } };
+let streak = 12, saved = false;
+const todayText = {}; // catId -> 今天的草稿
+let tmrVal = '';
+
+/* ───────── 渲染 ───────── */
+let curDay = TODAY;
+function shiftDay(n) { const d = addDays(curDay, n); if (d > TODAY) return; curDay = d; render(); }
+function render() {
+  const isToday = curDay === TODAY;
+  $('dayTitle').textContent = cn(curDay) + (isToday ? '' : ' · 回看');
+  $('nextDay').disabled = isToday;
+  $('streakChip').textContent = `连续复盘 ${streak} 天`;
+  $('savedChip').textContent = saved && isToday ? '已保存，可修改' : (isToday ? '今天还没保存' : '回看只读');
+  $('v-today').classList.toggle('hidden', !isToday);
+  $('v-past').classList.toggle('hidden', isToday);
+  if (isToday) renderToday(); else renderPast();
+}
+
+function catStreak(cat) { let n = 0, d = saved && cat.entries[TODAY] ? TODAY : addDays(TODAY, -1); while (cat.entries[d]) { n++; d = addDays(d, -1); } return n; }
+function catRecent(cat) { return last14.filter(d => cat.entries[d] && d !== TODAY).length + (saved && cat.entries[TODAY] ? 1 : 0); }
+
+function renderToday() {
+  // 事实条：只读，给「今天」一个写的由头
+  $('facts').innerHTML = [
+    ['任务', '5/7', '来自我的计划'], ['番茄', '6 个 · 150 分钟', '来自番茄专注'],
+    ['习惯', '2/3', '来自习惯'], ['支出', '¥86', '来自记账本'],
+  ].map(([k, v, s]) => `<div class="fact"><b>${k}</b>&nbsp;${v}<span class="src">${s} · 只读</span></div>`).join('');
+
+  // 昨日承诺回看
+  const y = promises[addDays(TODAY, -1)];
+  $('promiseBar').innerHTML = y
+    ? `<span class="sub">昨天留给明天的</span><b>「${esc(y.text)}」</b>${y.done === null ? '<span class="sub">已记下，明晚回看</span>' : y.done ? `<span class="ok">✓ 已完成 ${y.at} · 任务状态自动判定</span>` : '<span class="bad">✗ 未完成</span>'}`
+    : `<span class="sub">昨天没有留话给明天</span>`;
+
+  // 分类卡：今天的输入 + 该分类自己的历史
+  $('lanes').innerHTML = cats.map(c => {
+    const days = Object.keys(c.entries).sort().reverse();
+    const rows = days.filter(d => d !== TODAY || saved).slice(0, 4)
+      .map(d => `<div class="row"><span class="d">${md(d)}${d === TODAY ? ' · 今天' : ''}</span><span>${esc(c.entries[d])}</span></div>`).join('');
+    const more = days.length > 4 ? `<div class="more">更早还有 ${days.length - 4} 天 · 模式在纵轴上，点开任意一天回看</div>` : '';
+    return `<div class="lane">
+      <div class="head"><span class="name">${esc(c.name)}</span>
+        <span class="chip accent">连续 ${catStreak(c)} 天</span><span class="meta">近 14 天记了 ${catRecent(c)} 天</span>
+        <button class="x" onclick="archiveCat(${c.id})" title="归档分类">归档</button></div>
+      <div class="today"><input type="text" placeholder="${esc(c.hint)}" value="${esc(todayText[c.id] || '')}" oninput="todayText[${c.id}]=this.value"></div>
+      ${rows ? `<div class="hist">${rows}${more}</div>` : ''}
+    </div>`;
+  }).join('');
+}
+
+function renderPast() {
+  const rows = cats.filter(c => c.entries[curDay])
+    .map(c => `<div class="pastrow"><span class="c">${esc(c.name)}</span><span>${esc(c.entries[curDay])}</span></div>`).join('');
+  const y = promises[addDays(curDay, -1)];
+  const p = y ? `<div class="pastrow"><span class="c">留给明天</span><span>「${esc(y.text)}」 ${y.done ? '<span class="ok">✓</span>' : y.done === false ? '<span class="bad">✗</span>' : ''}</span></div>` : '';
+  $('pastList').innerHTML = (rows || p) ? rows + p : '<div class="empty">这一天没有记录。回看只读，不补写。</div>';
+}
+
+/* ───────── 交互 ───────── */
+function addCat() {
+  const name = $('newCat').value.trim();
+  if (!name) return;
+  if (cats.some(c => c.name === name)) { toast('分类已存在'); return; }
+  if (cats.length >= 8) { toast('分类最多 8 个，先归档一个不用的'); return; }
+  const hints = { default: '今天的一句话' };
+  cats.push({ id: Date.now(), name, hint: hints.default, entries: {} });
+  $('newCat').value = ''; renderToday();
+  toast(`已添加分类「${name}」，它只是个箩筐`);
+}
+function archiveCat(id) {
+  const idx = cats.findIndex(c => c.id === id); const [c] = cats.splice(idx, 1);
+  renderToday();
+  toast(`已归档「${c.name}」`, () => { cats.splice(idx, 0, c); renderToday(); });
+}
+function save() {
+  const filled = cats.filter(c => (todayText[c.id] || '').trim());
+  const tmr = tmrVal.trim();
+  if (!filled.length && !tmr) { toast('至少给一个分类留一行，或写下明天的一件事'); return; }
+  filled.forEach(c => { c.entries[TODAY] = todayText[c.id].trim(); });
+  if (tmr) promises[TODAY] = { text: tmr, done: null, at: '' };
+  const first = !saved; saved = true;
+  if (first) streak += 1;
+  render();
+  $('f-tmr').value = tmrVal;
+  toast(tmr && $('f-mktask').checked ? `已保存。「${tmr}」已建成明天的任务，明晚回看` : '已保存');
+}
+
+/* ───────── toast ───────── */
+let toastTimer, undoFn;
+function toast(msg, undo) { $('toastMsg').textContent = msg; undoFn = undo; $('toastUndo').classList.toggle('hidden', !undo); $('toast').classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => $('toast').classList.remove('show'), 4200); }
+$('toastUndo').onclick = () => { undoFn && undoFn(); $('toast').classList.remove('show'); };
+
+render();
+</script>
+</body>
+</html>
