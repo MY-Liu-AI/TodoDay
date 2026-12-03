@@ -135,6 +135,16 @@
 - 使用路径：邮箱网页设置里开启 IMAP/SMTP 服务并生成**授权码** → 设置菜单「邮箱账单导入」填邮箱地址 + 授权码 → 保存 → 「测试连接」（可选）→ 「启动自动导入」。服务器零安装；之后**新邮件到达即入库**（IDLE 推送，秒级），账本页可核对「商户 · 主题」备注来源。
 - **未实现**（如实列出）：单轮扫描窗口近 7 天、上限 50 封（积压超窗的老邮件不会回溯——早于上一轮已处理邮件的除外，mail_seen 幂等）；服务端不支持 IDLE 扩展的邮箱无法监听（连接失败会按退避重试并在运行状态如实报错，不会静默停用）；**每个工作区各自绑定一个邮箱**（凭据按工作区隔离，与助手一致；CLI 方案的「全服务器共用一份授权」随之取消）；真实银行邮件的解析核对（金额/商户与原文一致）是 TODO；邮件正文超 10 万字符截断；授权码在服务商处的有效期由用户在邮箱侧管理（本服务删除密文即停止取信，彻底作废需在邮箱侧删除授权码）。
 
+**今日灵感（2026-12-03）**
+- 需求：一个简约的灵感的模块——类似 Markdown 编辑器随意编辑 + 汇总展示。概念原型 `design/inspiration-demo.html` + 设计稿 `design/inspiration-design.md`（同仓库可复核）。
+- 模型：**记录页只有编辑器**（工具栏 + 大输入框 + 标签选择行 + 实时预览，Ctrl+Enter 保存）；**汇总页** = 统计（共 N 条 / 本周 M 条 / K 个标签）+ 搜索 + 按标签归组，点条目载入编辑器继续改，行尾删除（全局 toast 撤销）。**标签不建表、不建字段**：唯一数据源是正文 `#xx`（# 后无空格；# 后带空格是标题），点选胶囊即写入/移除正文，与手写完全等价；前后端解析同一口径（前端 `lib/markdown.js`）。
+- 数据：`inspiration_notes` 表（migration 0018，含 down）：body（Markdown 源码，≤4000 字）/ client_id 幂等键 `UNIQUE(workspace_id, client_id)` / version 乐观并发 / 软删 + 恢复；partial index 只覆盖未删除行。列表不分页（个人速记量级小，服务端 limit 500 兜底）。
+- API（成员级，与账目同一边界——个人生产力数据不设 owner 边界）：`GET/POST /api/workspaces/{wid}/inspiration`、`PATCH|POST .../inspiration/{nid}`（409 不带最新值，前端重拉列表对齐）、`POST .../inspiration/delete|restore`（批量单事务，任一 id 不存在整体回滚；恢复回全行供前端直接放回）。
+- 前端：侧栏「今日灵感」（统计与记账本之间，灯泡图标）；`components/InspirationView.vue`（view-switch 两视图）；`lib/markdown.js` 纯函数渲染器（GFM 常用子集：标题/加粗/斜体/删除线/高亮/行内代码与代码块/链接与自动链接/嵌套列表/任务列表/引用/表格/分割线；**全部文本转义**，行内代码与链接用 U+0001 占位符抽走再还原，防内部字符被误渲染）；store 增 `loadNotes/addNote/saveNote/removeNote/restoreDeletedNote/dismissDeletedNote` 与登出清理，乐观更新 + 失败回滚 + 409 重拉，与账目同一套约定；样式集中在 planner.css `.insp-*`（全走变量，深浅色自动适配）。
+- 测试：后端 `store/inspiration_test.go`（幂等重放不重复、空 clientId 各自成行、校验 400、更新 409/404、批量删除含坏 id 整体回滚、恢复 version+1、跨工作区读写删隔离）、`api/inspiration_test.go`（全生命周期含幂等/409/软删恢复、校验 400、跨工作区 5 条路由全 403）、`store/migrate_test.go` 版本 18；前端 `tests/inspiration.test.mjs`（renderMd/parseTags/notePlain/fmtNoteTime 纯函数 9 条 + 源码契约 3 条：store 端点与无 localStorage、导航/页头/文案/样式齐备）；`focus.test.mjs`/`settings.test.mjs` 的页面联合断言同步加 `inspiration`。**已执行（2026-12-03）**：`go test ./...` 全绿、`npm test` 162 条全过、`npm run typecheck` 与 `npm run build` 通过（vite html-inline-proxy 偶发竞态失败与本次改动无关——HEAD 与改动树均复现/均通过，重跑即过）。
+- 真实服务冒烟（临时脚本，已清理）：注册 → 未登录 401 → 创建 → 幂等重放（同 clientId 不同 body 仍返回原行）→ 列表 → 编辑 v2 → 过期 version 409 → 空正文 400 → 软删消失 → 恢复回来 → 跨工作区 403 → 前端 `dist/` 可达 → **重启后数据仍在且为最新版**，14 项全过。
+- **未实现**（保持简约，后续按需再加）：灵感 → 任务的一键转化（设计稿 §5：避免跨模块写路径，先复制进快速添加）；全文搜索用 SQLite FTS5（当前前端在已加载列表内过滤，量小够用）；分页（超 500 条需加）；编辑草稿的跨页面保留。
+
 ## 环境变量与启动（名称，非密钥值）
 
 | 变量 | 默认 | 用途 |
@@ -152,7 +162,7 @@
 
 ## migration / 回滚 / 备份
 
-- 启动时自动执行未应用的 up migration；每个 migration 有对应 down SQL（有测试强制 up/down 成对）；`store.RollbackAll()`（测试覆盖）可全部回退，含删除 schema_migrations。当前版本：0001_init、0002_focus、0003_assistant_config、0004_goals、0005_goal_group、0006_ledger、0007_goal_strategy、0008_goal_milestones、0009_goal_routines（习惯拆分后由 0013 建空表回滚，不再使用）、0010_mail_config、0011_mail_seen、0012_mail_auth、0013_habits（含 down：goal_routines 数据迁入 habits、tasks/goal_tasks 重建加 habit_id、旧并行目标归档）、0014_mail_senders（含 down：预筛来源清单列）、0015_mail_drop_keywords（含 down：下线关键词预筛列）。
+- 启动时自动执行未应用的 up migration；每个 migration 有对应 down SQL（有测试强制 up/down 成对）；`store.RollbackAll()`（测试覆盖）可全部回退，含删除 schema_migrations。当前版本：0001_init、0002_focus、0003_assistant_config、0004_goals、0005_goal_group、0006_ledger、0007_goal_strategy、0008_goal_milestones、0009_goal_routines（习惯拆分后由 0013 建空表回滚，不再使用）、0010_mail_config、0011_mail_seen、0012_mail_auth、0013_habits（含 down：goal_routines 数据迁入 habits、tasks/goal_tasks 重建加 habit_id、旧并行目标归档）、0014_mail_senders（含 down：预筛来源清单列）、0015_mail_drop_keywords（含 down：下线关键词预筛列）、0016_ledger_budgets、0017_ledger_categories、0018_inspiration（含 down：今日灵感，纯新增模块）。
 - **备份时必须同时备份 `TODO_CONFIG_KEY`**：只备份数据库文件而丢了主密钥，`workspace_assistant_config` 里的两个 `*_enc` 列就是一堆解不开的字节。
 - 备份：直接复制 SQLite 数据库文件（WAL 模式下先 `PRAGMA wal_checkpoint(FULL)` 或随文件复制 `-wal`/`-shm`）；或 `VACUUM INTO 'backup.db'`。**实测提醒**：本服务用单连接且很少触发自动 checkpoint，一个全新库在短时间内**全部数据（含 migration 建的表）都只在 `-wal` 里**，主 `.db` 文件可能只有 4KB 空壳。只复制 `.db` 不复制 `-wal` 等于备份了一个空库——这一点在做加密落库验证时被实际踩到，故在此明示。
 - 回滚代码：checkout 上一版本 tag/commit，二进制与数据库文件一起回退；migration 只增不改，旧代码兼容新库的风险限于新增表/列（当前无此类变更）。

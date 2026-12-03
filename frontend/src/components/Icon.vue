@@ -32,6 +32,7 @@ const paths: Record<string, string> = {
   more: "M5 12h.01M12 12h.01M19 12h.01",
   ai: "M12 4l1.7 4.3L18 10l-4.3 1.7L12 16l-1.7-4.3L6 10l4.3-1.7ZM18.5 15l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8Z",
   mail: "M4 6h16v12H4ZM4 7l8 6 8-6",
+  bulb: "M12 3a6 6 0 0 0-3.6 10.8c.7.7 1.1 1.3 1.1 2.2v.5h5v-.5c0-.9.4-1.5 1.1-2.2A6 6 0 0 0 12 3ZM9.5 19h5M10.5 21.5h3",
 };
 
 defineProps<{ name: string; size?: number }>();

@@ -3,20 +3,28 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   LEDGER_CATS,
+  budgetSummary,
+  budgetWatchRows,
   catBarSeries,
   catColor,
   colorOf,
   dailyExpSeries,
   fmtBarMoney,
   fmtDayHead,
+  fmtMD,
   fmtMoney,
   fmtMonthTitle,
   groupTxByDay,
   momPct,
+  monthInsight,
   monthKeyOf,
   monthTotals,
   prevMonthKey,
   spendByCategory,
+  spendInRange,
+  topCategoryInRange,
+  weekInsight,
+  weeksOfMonth,
 } from "../src/lib/ledger.js";
 
 /* 记账本契约（2026-10-29）：
@@ -401,6 +409,15 @@ test("copy has the ledger strings", () => {
     "ledgerBudgetLoadFailed", "ledgerBudgetSaveFailed",
     "ledgerCats", "ledgerCatManageFold", "ledgerCatManageUnfold", "ledgerCatAdd", "ledgerCatNamePh", "ledgerCatNameError",
     "ledgerCatRename", "ledgerCatDelete", "ledgerCatSaveFailed", "ledgerCatLoadFailed",
+    "ledgerInsightTitle", "ledgerInsightWeek", "ledgerInsightWeekWow", "ledgerInsightWeekTop",
+    "ledgerInsightWeekWowNew", "ledgerInsightMonth", "ledgerInsightMonthWow", "ledgerInsightMonthFirst",
+    "ledgerInsightMonthTop", "ledgerInsightBudget", "ledgerInsightBudgetOver", "ledgerInsightBudgetLeftDays",
+    "ledgerInsightFreshWeek", "ledgerInsightFreshMonth", "dirUp", "dirDown",
+    "ledgerBudgetBoard", "ledgerBudgetBoardTotal", "ledgerBudgetBoardLeft", "ledgerBudgetBoardOver",
+    "ledgerBudgetBoardOut", "ledgerBudgetBoardNet", "ledgerBudgetBoardNetFore", "ledgerBudgetBoardGoalCta",
+    "ledgerBoardScope",
+    "ledgerScopeManual", "ledgerScopeMail", "ledgerScopeMailNoSenders", "ledgerScopeMailMore",
+    "ledgerScopeSetup", "ledgerScopeManage", "ledgerScopeRunning", "ledgerScopeStopped",
   ]) {
     assert.match(copy, new RegExp(`\\b${key}:`), `copy.ts 缺少 ${key}`);
   }
@@ -413,7 +430,7 @@ test("App toast offers undo for deleted ledger entries", () => {
 });
 
 test("planner.css has the ledger styles, variable-driven for dark mode", () => {
-  for (const cls of [".ledger-sheet", ".ledger-keypad", ".ledger-chip", ".ledger-row", ".ledger-mom", ".ledger-charts", ".ledger-trend", ".ledger-catbar", ".ledger-catbar-axis", ".ledger-catrows", ".budget-card", ".budget-track", ".budget-form"]) {
+  for (const cls of [".ledger-sheet", ".ledger-keypad", ".ledger-chip", ".ledger-row", ".ledger-mom", ".ledger-charts", ".ledger-trend", ".ledger-catbar", ".ledger-catbar-axis", ".ledger-catrows", ".budget-card", ".budget-track", ".budget-form", ".ledger-insight", ".ledger-insight-fresh", ".ledger-board", ".ledger-board-track", ".ledger-scope"]) {
     assert.match(css, new RegExp(`\\${cls}[ .{,:\\[]`), `planner.css 缺少 ${cls}`);
   }
   // 双栏图表在窄屏收成单栏。
@@ -430,4 +447,121 @@ test("planner.css has the ledger styles, variable-driven for dark mode", () => {
   assert.match(css, /background: var\(--neg\)/);
   // 总览无悬浮 FAB：主操作唯一（工具栏右上），页底不需要大留白。
   assert.doesNotMatch(css, /\.ledger-fab/);
+});
+
+/* ── 洞察与预算盘（2026-11-19 产品调研落地）──────────────────────────
+ * 契约：周以周一为始锚定自然边界；样本不足如实返回 null；预算预警 ≥80% 才
+ * 出声、超支优先；预算盘的预算外支出单列。 */
+
+test("weeksOfMonth splits on Monday-start weeks, partial at both ends", () => {
+  // 2026-11：1 日是周日，30 日是周一 → 首尾两周都 partial。
+  const nov = weeksOfMonth("2026-11");
+  assert.equal(nov.length, 6);
+  assert.deepEqual(nov[0], { index: 1, start: "2026-11-01", end: "2026-11-01", days: 1 });
+  assert.deepEqual(nov[1], { index: 2, start: "2026-11-02", end: "2026-11-08", days: 7 });
+  assert.deepEqual(nov[5], { index: 6, start: "2026-11-30", end: "2026-11-30", days: 1 });
+  // 2026-02：1 日周日起、28 日周六止 → 5 周，最后一周 6 天 partial。
+  const feb = weeksOfMonth("2026-02");
+  assert.equal(feb.length, 5);
+  assert.equal(feb[4].days, 6);
+  assert.equal(feb[4].end, "2026-02-28");
+});
+
+test("fmtMD renders compact month/day", () => {
+  assert.equal(fmtMD("2026-11-03"), "11/3");
+  assert.equal(fmtMD("2026-01-31"), "1/31");
+});
+
+function tx(date, type, category, amountFen) {
+  return { date, type, category, amountFen };
+}
+
+test("spendInRange is closed-interval and expense-only", () => {
+  const txs = [
+    tx("2026-11-02", "exp", "餐饮", 1000),
+    tx("2026-11-08", "exp", "餐饮", 2000), // 区间尾
+    tx("2026-11-09", "exp", "餐饮", 4000), // 区间外
+    tx("2026-11-03", "inc", "", 99000), // 收入不计
+  ];
+  assert.equal(spendInRange(txs, "2026-11-02", "2026-11-08"), 3000);
+});
+
+test("topCategoryInRange reports dominant category with pct", () => {
+  const txs = [
+    tx("2026-11-02", "exp", "餐饮", 3000),
+    tx("2026-11-03", "exp", "交通", 1000),
+    tx("2026-11-04", "exp", "餐饮", 1000),
+  ];
+  assert.deepEqual(topCategoryInRange(txs, "2026-11-01", "2026-11-30"), { category: "餐饮", amountFen: 4000, pct: 80 });
+  assert.equal(topCategoryInRange([], "2026-11-01", "2026-11-30"), null);
+});
+
+test("weekInsight compares with in-month previous week only", () => {
+  // 第 1 周（11/1）花 1000，第 2 周（11/2–8）花 1500。
+  const txs = [
+    tx("2026-11-01", "exp", "餐饮", 1000),
+    tx("2026-11-03", "exp", "餐饮", 1500),
+  ];
+  const w2 = weekInsight(txs, "2026-11", "2026-11-05");
+  assert.equal(w2.amountFen, 1500);
+  assert.equal(w2.wowPct, 50);
+  assert.equal(w2.wowNew, false);
+  assert.equal(w2.top.category, "餐饮");
+  // 第 1 周在月内没有「上一周」→ 不比（wowPct/wowNew 皆空），不报「新增」。
+  const w1 = weekInsight(txs, "2026-11", "2026-11-01");
+  assert.equal(w1.amountFen, 1000);
+  assert.equal(w1.wowPct, null);
+  assert.equal(w1.wowNew, false);
+  // 上周零支出 → wowNew（文案报「新增」，不报 ∞%）。
+  const only2 = weekInsight([tx("2026-11-03", "exp", "餐饮", 1500)], "2026-11", "2026-11-05");
+  assert.equal(only2.wowNew, true);
+  assert.equal(only2.wowPct, null);
+  // 本周零支出 → null（没花就是没洞察）。
+  assert.equal(weekInsight([tx("2026-11-01", "exp", "餐饮", 1000)], "2026-11", "2026-11-05"), null);
+});
+
+test("monthInsight needs spend and compares only with positive prev base", () => {
+  const txs = [tx("2026-11-03", "exp", "餐饮", 4000), tx("2026-11-04", "exp", "交通", 1000), tx("2026-11-05", "inc", "", 20000)];
+  const mi = monthInsight(txs, 5000);
+  assert.equal(mi.amountFen, 5000);
+  assert.equal(mi.wowPct, 0);
+  assert.deepEqual(mi.top, { category: "餐饮", amountFen: 4000, pct: 80 });
+  assert.equal(mi.net, 15000);
+  // 上月无基数（0/null）→ wowPct null（文案给「第一个月」由调用方决定）。
+  assert.equal(monthInsight(txs, 0).wowPct, null);
+  assert.equal(monthInsight(txs, null).wowPct, null);
+  assert.equal(monthInsight([], 5000), null);
+});
+
+test("budgetWatchRows only speaks at >=80pct, worst first", () => {
+  const budgets = [
+    { category: "餐饮", amountFen: 10000 },
+    { category: "交通", amountFen: 5000 },
+    { category: "住房", amountFen: 30000 },
+  ];
+  const spend = { 餐饮: 9200, 交通: 3000, 住房: 33000 }; // 92% / 60% / 110%
+  const rows = budgetWatchRows(budgets, spend);
+  assert.deepEqual(rows.map((r) => r.category), ["住房", "餐饮"]);
+  assert.deepEqual(rows.map((r) => r.pct), [110, 92]);
+  assert.equal(budgetWatchRows(budgets, { 餐饮: 7900, 交通: 0, 住房: 0 }).length, 0);
+});
+
+test("budgetSummary separates in-budget and unbudgeted spend", () => {
+  const budgets = [
+    { category: "餐饮", amountFen: 10000 },
+    { category: "交通", amountFen: 5000 },
+  ];
+  const spend = { 餐饮: 8000, 交通: 2000, 购物: 3000, 娱乐: 1000 };
+  const s = budgetSummary(budgets, spend);
+  assert.equal(s.total, 15000);
+  assert.equal(s.inSpent, 10000);
+  assert.equal(s.left, 5000);
+  assert.equal(s.outSpent, 4000);
+  assert.equal(s.outCount, 2);
+  // 无预算时全部支出都是预算外。
+  const bare = budgetSummary([], spend);
+  assert.equal(bare.total, 0);
+  assert.equal(bare.inSpent, 0);
+  assert.equal(bare.outSpent, 14000);
+  assert.equal(bare.outCount, 4);
 });

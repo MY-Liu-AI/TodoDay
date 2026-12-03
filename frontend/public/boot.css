@@ -1,0 +1,6 @@
+/* 启动样式：必须在 JS  bundle 之前生效（render-blocking <link> 引入），
+   所以不放 planner.css（dev 下它经 JS 注入，会晚一拍）。
+   Vue 的挂载点不能多占一层盒子：body 直接就是 flex / grid 容器，中间多一个
+   <div id="app"> 会掐断 height:100% 的参照链，撑满视口的版面会变成按内容
+   无限长高。display:contents 让它不生成盒子，保持原有的父子关系。 */
+#app{display:contents}

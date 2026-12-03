@@ -47,6 +47,11 @@ const adding = ref<{ msId: number; item: Item } | null>(null);
 onMounted(() => {
   loadGoals();
   window.addEventListener("resize", refreshStrategy);
+  /* 挂载前到达的跨页信号（App 先切页再发）：普通 watch 错过，这里补消费。
+     目标列表是异步拉的，此刻可能还没就绪——消费条件不满足就留着 seq，
+     等下次信号或重进页面（与既有懒加载语义一致）。 */
+  if (st.goalsNewSeq > 0 && !editing.value) consumeNewGoalSignal();
+  if (st.goalsOpenSeq > 0) consumeOpenGoalSignal();
 });
 onUpdated(() => refreshStrategy());
 /* 切走页面时组件卸载，页头状态复位，回列表不受影响。 */
@@ -135,22 +140,38 @@ function primaryAction(g: WireGoal): { label: string; status: "done" | "active" 
     : { label: C.goalReopen, status: "active" };
 }
 
-/* App 页头的「新建目标」按钮经 store 信号触发这里的对话框。 */
+/* App 页头的「新建目标」按钮经 store 信号触发这里的对话框。
+ * 记账本预算盘带进来的预填（goalPrefill）只在这一次生效：取进局部变量
+ * 即清空 store，不残留到下一次手动新建。
+ * 注意 App 是先切页再发信号的，本组件那时可能还没挂载——普通 watch 会
+ * 错过，所以另在 onMounted 里补一次「挂载前到达信号」的消费；消费即把
+ * seq 清零，两种入口互斥，不会重复开对话框。 */
+const newGoalPrefill = ref<{ title?: string; goalText?: string } | null>(null);
+function consumeNewGoalSignal() {
+  newGoalPrefill.value = st.goalPrefill;
+  st.goalPrefill = null;
+  editing.value = "new";
+  st.goalsNewSeq = 0;
+}
 watch(
   () => st.goalsNewSeq,
   (seq) => {
-    if (seq > 0) editing.value = "new";
+    if (seq > 0) consumeNewGoalSignal();
   },
 );
 
-/* 计划页日历上的里程碑标记：跳转该目标详情。 */
+/* 计划页日历上的里程碑标记：跳转该目标详情。消费后清零 seq（同新建信号，
+   挂载前到达的信号由 onMounted 补消费）。 */
+function consumeOpenGoalSignal() {
+  if (!st.goals.some((g) => g.id === st.goalsOpenId)) return;
+  viewing.value = st.goalsOpenId;
+  adding.value = null;
+  st.goalsOpenSeq = 0;
+}
 watch(
   () => st.goalsOpenSeq,
   (seq) => {
-    if (seq > 0 && st.goals.some((g) => g.id === st.goalsOpenId)) {
-      viewing.value = st.goalsOpenId;
-      adding.value = null;
-    }
+    if (seq > 0) consumeOpenGoalSignal();
   },
 );
 
@@ -902,6 +923,12 @@ function ringOffset(g: WireGoal): number {
     </template>
   </div>
 
-  <GoalDialog v-if="editing" :goal="editing === 'new' ? null : editing" @save="onDialogSave" @close="editing = null" />
+  <GoalDialog
+    v-if="editing"
+    :goal="editing === 'new' ? null : editing"
+    :prefill="editing === 'new' ? newGoalPrefill : null"
+    @save="onDialogSave"
+    @close="(editing = null), (newGoalPrefill = null)"
+  />
   <TaskDialog v-if="adding" :item="adding.item" @save="onSubtaskSave" @close="adding = null" />
 </template>

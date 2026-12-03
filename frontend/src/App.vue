@@ -35,6 +35,8 @@ import {
   loadGoals,
   restoreDeletedTx,
   dismissDeletedTx,
+  restoreDeletedNote,
+  dismissDeletedNote,
   loadAssistantConfig,
   loadMailConfig,
 } from "./store";
@@ -55,10 +57,11 @@ import FocusView from "./components/FocusView.vue";
 import SettingsView from "./components/SettingsView.vue";
 import GoalsView from "./components/GoalsView.vue";
 import HabitsView from "./components/HabitsView.vue";
+import InspirationView from "./components/InspirationView.vue";
 import LedgerView from "./components/LedgerView.vue";
 import { fs, restore as restoreFocus, fmtClock } from "./focus";
 
-const page = ref<"tasks" | "focus" | "goals" | "habits" | "ledger" | "stats">("tasks");
+const page = ref<"tasks" | "focus" | "goals" | "habits" | "ledger" | "inspiration" | "stats">("tasks");
 const mode = ref<"list" | "calendar">("calendar");
 /* 左下角「设置」菜单的展开态。 */
 const menuOpen = ref(false);
@@ -79,6 +82,20 @@ watch(menuOpen, (open) => {
     void loadMailConfig();
   }
 });
+/* 子组件经 store 信号请求切页 / 开设置弹框（记账本「立成存钱目标」「接
+   入邮箱账单」）：page 与弹框 ref 都是本组件的局部状态，在这里消费。 */
+watch(
+  () => st.pageReqSeq,
+  () => {
+    if (st.pageReqSeq > 0 && st.pageReqPage) page.value = st.pageReqPage;
+  },
+);
+watch(
+  () => st.settingsReqSeq,
+  () => {
+    if (st.settingsReqSeq > 0 && st.settingsReqWhich) openSettings(st.settingsReqWhich);
+  },
+);
 type MenuStatus = { state: "running" | "stopped" | "error" | "none" | "ready"; label: string };
 const botStatus = computed<MenuStatus>(() => {
   const v = st.assistant;
@@ -209,6 +226,7 @@ const PAGE_META: Record<string, { title: string; subtitle: string }> = {
   habits: { title: C.habits, subtitle: C.habitsSubtitle },
   stats: { title: C.insights, subtitle: C.statsSubtitle },
   ledger: { title: C.ledger, subtitle: C.ledgerSubtitle },
+  inspiration: { title: C.inspiration, subtitle: C.inspirationSubtitle },
 };
 const meta = computed(() => PAGE_META[page.value] ?? PAGE_META.tasks);
 
@@ -380,6 +398,10 @@ watch(
         <button :class="page === 'stats' ? 'is-active' : ''" @click="goStats">
           <Icon name="stats" />
           {{ C.insights }}
+        </button>
+        <button :class="page === 'inspiration' ? 'is-active' : ''" @click="page = 'inspiration'">
+          <Icon name="bulb" />
+          {{ C.inspiration }}
         </button>
         <button :class="page === 'ledger' ? 'is-active' : ''" @click="page = 'ledger'">
           <Icon name="ledger" />
@@ -638,6 +660,7 @@ watch(
       <FocusView v-else-if="page === 'focus'" />
       <GoalsView v-else-if="page === 'goals'" />
       <HabitsView v-else-if="page === 'habits'" />
+      <InspirationView v-else-if="page === 'inspiration'" />
       <LedgerView v-else-if="page === 'ledger'" />
       <div v-else class="insights-layout">
         <section>
@@ -665,7 +688,7 @@ watch(
            dialog 走 top layer，放 main 末尾不影响布局。 -->
       <SettingsView ref="settingsRef" />
     </main>
-    <div v-if="st.notice || st.deleted || st.deletedGoal || st.deletedMilestone || st.deletedTx || st.importPrompt" class="feedback-toast" role="status">
+    <div v-if="st.notice || st.deleted || st.deletedGoal || st.deletedMilestone || st.deletedTx || st.deletedNote || st.importPrompt" class="feedback-toast" role="status">
       <Icon name="check" :size="16" />
       <template v-if="st.importPrompt">
         <span>{{ C.importOffer.replace("{n}", String(st.importPrompt.count)) }}</span>
@@ -692,6 +715,13 @@ watch(
         <span>{{ C.txDeleted }}{{ st.deletedTx.note ? " · " + st.deletedTx.note : "" }}</span>
         <button @click="restoreDeletedTx">{{ C.undo }}</button>
         <button class="icon-button" :aria-label="C.close" @click="dismissDeletedTx">
+          <Icon name="close" :size="14" />
+        </button>
+      </template>
+      <template v-else-if="st.deletedNote">
+        <span>{{ C.inspirationDeleted }}</span>
+        <button @click="restoreDeletedNote">{{ C.undo }}</button>
+        <button class="icon-button" :aria-label="C.close" @click="dismissDeletedNote">
           <Icon name="close" :size="14" />
         </button>
       </template>

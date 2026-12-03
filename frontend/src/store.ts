@@ -6,7 +6,7 @@
  *  - 断网/超时/5xx：回滚本地改动并如实提示，不留下“已保存”的假象。
  */
 import { reactive } from "vue";
-import { api, ApiError, type WireBudget, type WireBudgets, type WireCategories, type WireCategory, type WireGoal, type WireGoalMilestone, type WireHabit, type WireLedgerMonth, type WireTask, type WireTx } from "./api";
+import { api, ApiError, type WireBudget, type WireBudgets, type WireCategories, type WireCategory, type WireGoal, type WireGoalMilestone, type WireHabit, type WireLedgerMonth, type WireNote, type WireTask, type WireTx } from "./api";
 import { C } from "./copy";
 import { reorder as reorderList, dateValue, validState } from "./lib/model.js";
 
@@ -191,6 +191,18 @@ export const st = reactive({
   goalsOpenSeq: 0,
   // GoalsView 详情视图激活中：App 据此隐藏页头，详情页自带返回入口。
   goalsViewing: false,
+  /* 跨视图跳转信号（page 是 App 的局部状态，子组件改不了，走 store 信号）：
+   * 记账本「立成存钱目标」→ goals 页并预填新建对话框。App 监听 seq 切页。 */
+  pageReqSeq: 0,
+  pageReqPage: "" as "" | "tasks" | "focus" | "goals" | "habits" | "ledger" | "inspiration" | "stats",
+  // 打开某个设置弹框（bot/llm/mail）的信号：记账本口径标注的「接入/管理」
+  // 入口直达对应弹框，不绕道设置页。App 监听 seq 调 openSettings。
+  settingsReqSeq: 0,
+  settingsReqWhich: "" as "" | "bot" | "llm" | "mail",
+  // 新建目标对话框的预填（记账本预算盘的「立成存钱目标」）：只带标题与
+  // 目标描述，验收/代价仍留给用户当场决策（强制决策向导的意义正在于此）。
+  // GoalsView 消费后即清空，不残留到下一次手动新建。
+  goalPrefill: null as { title?: string; goalText?: string } | null,
   // 习惯（工作区级的定期练习，独立于目标）。服务端在读取时滚动补齐未来
   // 8 周的实例任务，所以读取这一步同时是「展开引擎」的触发点。
   habits: [] as WireHabit[],
@@ -214,6 +226,14 @@ export const st = reactive({
   categories: [] as WireCategory[],
   categoriesLoaded: false,
   categoriesLoadError: "",
+  // 今日灵感：Markdown 速记。标签不建字段——唯一数据源是正文 #标签，
+  // 前端 lib/markdown.js 解析；软删 + toast 撤销与账目同一交互。
+  notes: [] as WireNote[],
+  notesLoaded: false,
+  notesLoading: false,
+  notesLoadError: "",
+  // 最近一次软删的灵感，供全局 toast 撤销。
+  deletedNote: null as WireNote | null,
   // 邮箱账单导入的配置视图（同样没有任何凭据字段）。
   mail: null as MailConfigView | null,
   mailLoading: false,
@@ -1319,6 +1339,11 @@ function clearGoals() {
   st.goalsOpenId = 0;
   st.goalsOpenSeq = 0;
   st.goalsViewing = false;
+  st.pageReqSeq = 0;
+  st.pageReqPage = "";
+  st.settingsReqSeq = 0;
+  st.settingsReqWhich = "";
+  st.goalPrefill = null;
 }
 
 function clearHabits() {
@@ -1331,6 +1356,19 @@ registerLogoutHook(clearGoals);
 /* App 页头的「新建目标」按钮： GoalsView 通过 watch 消费这个信号。 */
 export function requestNewGoal() {
   st.goalsNewSeq += 1;
+}
+
+/* 子组件请求切换主视图（记账本 → 目标页等）：page 是 App 的局部 ref，
+ * 经 store 信号中转，App 监听后赋值。 */
+export function requestPage(p: "tasks" | "focus" | "goals" | "habits" | "ledger" | "inspiration" | "stats") {
+  st.pageReqPage = p;
+  st.pageReqSeq += 1;
+}
+
+/* 子组件请求直接打开某个设置弹框（记账本口径标注的「接入邮箱账单」等）。 */
+export function requestSettings(which: "bot" | "llm" | "mail") {
+  st.settingsReqWhich = which;
+  st.settingsReqSeq += 1;
 }
 
 /* 计划页日历上的里程碑标记被点击时：GoalsView 打开该目标详情。 */
@@ -1597,6 +1635,130 @@ function clearLedger() {
   st.categoriesLoadError = "";
 }
 registerLogoutHook(clearLedger);
+
+/* ── 今日灵感：Markdown 速记。标签不建字段，唯一数据源是正文 #标签
+   （lib/markdown.js 解析）；client_id 幂等、version 乐观并发、软删 +
+   toast 撤销，全部与账目同一套约定。列表不分页（个人速记量级小，
+   服务端 limit 500 兜底）。 ── */
+
+/* 按服务端排序口径（createdAt 倒序、同刻 id 倒序）把一条插回列表。 */
+function insertNoteSorted(n: WireNote) {
+  const i = st.notes.findIndex((x) => x.createdAt < n.createdAt || (x.createdAt === n.createdAt && x.id < n.id));
+  if (i >= 0) st.notes.splice(i, 0, n);
+  else st.notes.push(n);
+}
+
+/* notesSeq 防竞态：慢响应不会把更新的列表盖回去。 */
+let notesSeq = 0;
+export async function loadNotes(force = false) {
+  if (!st.workspace) return;
+  if (!force && st.notesLoaded) return;
+  const seq = ++notesSeq;
+  st.notesLoading = true;
+  st.notesLoadError = "";
+  try {
+    const data = await api<{ notes: WireNote[] }>(wsPath("/inspiration"));
+    if (seq !== notesSeq) return;
+    st.notes = data.notes;
+    st.notesLoaded = true;
+    st.online = true;
+  } catch (e) {
+    if (seq !== notesSeq) return;
+    st.notesLoadError = e instanceof ApiError && e.status === 0 ? C.loadError : C.inspirationLoadFailed;
+  } finally {
+    if (seq === notesSeq) st.notesLoading = false;
+  }
+}
+
+export async function addNote(body: string): Promise<boolean> {
+  if (!st.workspace) return false;
+  const clientId = "nt_" + Math.random().toString(36).slice(2) + Date.now().toString(36);
+  const temp: WireNote = { id: 0, body, version: 0, createdAt: "", updatedAt: "" };
+  st.notes.unshift(temp);
+  try {
+    const n = await api<WireNote>(wsPath("/inspiration"), { method: "POST", body: { body, clientId } });
+    const idx = st.notes.findIndex((x) => x.id === temp.id);
+    if (idx >= 0) st.notes.splice(idx, 1);
+    insertNoteSorted(n);
+    notify(C.inspirationSaved);
+    return true;
+  } catch (e) {
+    st.notes = st.notes.filter((x) => x.id !== temp.id);
+    fail(e, C.inspirationSaveFailed);
+    return false;
+  }
+}
+
+/* 编辑灵感。409 与账目同约定：服务端不带最新值返回，重拉列表对齐，
+ * 绝不静默覆盖其他设备的新修改。 */
+export async function saveNote(id: number, body: string, version: number): Promise<boolean> {
+  if (!st.workspace) return false;
+  const prev = st.notes.find((x) => x.id === id);
+  const snapshot = prev ? prev.body : null;
+  if (prev) prev.body = body;
+  try {
+    const n = await api<WireNote>(wsPath(`/inspiration/${id}`), { method: "POST", body: { body, version } });
+    const idx = st.notes.findIndex((x) => x.id === id);
+    if (idx >= 0) st.notes.splice(idx, 1, n);
+    notify(C.inspirationUpdated);
+    return true;
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 409) {
+      await loadNotes(true);
+      notify(C.conflict, "error");
+      return false;
+    }
+    if (prev && snapshot !== null) prev.body = snapshot;
+    fail(e, C.inspirationSaveFailed);
+    return false;
+  }
+}
+
+export async function removeNote(note: WireNote) {
+  if (!st.workspace) return;
+  const idx = st.notes.findIndex((x) => x.id === note.id);
+  st.deletedNote = note;
+  if (idx >= 0) st.notes.splice(idx, 1);
+  try {
+    await api(wsPath("/inspiration/delete"), { method: "POST", body: { ids: [note.id] } });
+    notify(C.inspirationDeleted);
+  } catch (e) {
+    if (idx >= 0) st.notes.splice(Math.min(idx, st.notes.length), 0, note);
+    st.deletedNote = null;
+    fail(e);
+  }
+}
+
+export async function restoreDeletedNote() {
+  const n = st.deletedNote;
+  if (!n) return;
+  st.deletedNote = null;
+  try {
+    const data = await api<{ notes: WireNote[] }>(wsPath("/inspiration/restore"), {
+      method: "POST",
+      body: { ids: [n.id] },
+    });
+    for (const x of data.notes) insertNoteSorted(x);
+    notify(C.restored);
+  } catch (e) {
+    st.deletedNote = n;
+    fail(e);
+  }
+}
+
+export function dismissDeletedNote() {
+  st.deletedNote = null;
+  st.notice = "";
+}
+
+function clearNotes() {
+  notesSeq += 1;
+  st.notes = [];
+  st.notesLoaded = false;
+  st.notesLoadError = "";
+  st.deletedNote = null;
+}
+registerLogoutHook(clearNotes);
 
 /* ── 共享的错误处理 ───────────────────────────────────────────────────── */
 

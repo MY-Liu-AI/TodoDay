@@ -1,0 +1,570 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>灵感 · 编辑器与汇总 Demo v4</title>
+<style>
+  /* 与 frontend/src/styles/planner.css 同一套设计变量（浅色默认） */
+  :root {
+    --bg: #f6f8f8; --panel: #fff; --raised: #f3f5f4;
+    --ink: #202622; --muted: #656d68; --faint: #737b76;
+    --line: #e3e7e4; --line-soft: #edf0ee;
+    --accent: oklch(0.49 0.085 185); --accent-ink: #fff; --accent-soft: #e4f2ef;
+    --neg: #a74636; --warn: #876322;
+    --r-sm: 8px; --r-md: 12px;
+    --sans: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+    --ease: cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: var(--sans); background: var(--bg); color: var(--ink); display: flex; min-height: 100vh; font-size: 14px; line-height: 1.6; }
+  button { font-family: inherit; cursor: pointer; }
+  input, textarea { font-family: inherit; font-size: 13.5px; color: var(--ink); }
+
+  .side { width: 216px; flex: none; background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; padding: 20px 12px; position: sticky; top: 0; height: 100vh; }
+  .brand { font-size: 17px; font-weight: 700; letter-spacing: .02em; padding: 6px 12px 22px; }
+  .brand em { color: var(--accent); font-style: normal; }
+  .nav { display: flex; flex-direction: column; gap: 2px; }
+  .nav button { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 0; background: none; border-radius: var(--r-sm); color: var(--muted); font-size: 14px; text-align: left; }
+  .nav button:hover { background: var(--raised); color: var(--ink); }
+  .nav button.is-active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  .side-foot { margin-top: auto; font-size: 11px; color: var(--faint); padding: 0 12px; line-height: 1.8; }
+
+  main { flex: 1; min-width: 0; padding: 28px clamp(20px, 5vw, 64px) 120px; max-width: 860px; }
+  .overline { font-size: 11px; letter-spacing: .18em; color: var(--faint); }
+  h1 { font-size: 24px; margin-top: 2px; }
+  .motto { font-size: 12.5px; color: var(--faint); margin: 2px 0 16px; }
+  .motto b { color: var(--muted); font-weight: 600; }
+
+  .chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; font-size: 12px; border: 1px solid var(--line); color: var(--muted); background: var(--panel); }
+  .chip.accent { border-color: transparent; background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+
+  /* 视图切换（与目标/记账本同一套 segmented 语法） */
+  .switch { display: inline-flex; background: var(--raised); border-radius: 999px; padding: 3px; margin-bottom: 16px; }
+  .switch button { border: 0; background: none; padding: 5px 18px; border-radius: 999px; font-size: 13px; color: var(--muted); transition: all .16s var(--ease); }
+  .switch button.on { background: var(--panel); color: var(--accent); font-weight: 600; box-shadow: 0 1px 3px rgba(32,38,34,.08); }
+
+  /* 编辑器（记录页唯一主角） */
+  .editor { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-md); padding: 16px 20px 14px; }
+  .editor:focus-within { border-color: var(--accent); }
+  .edhead { display: flex; align-items: baseline; gap: 10px; margin-bottom: 10px; }
+  .edhead .st { font-size: 13.5px; font-weight: 600; }
+  .edhead .hint { margin-left: auto; }
+  .hint { font-size: 11.5px; color: var(--faint); }
+  .editor textarea { width: 100%; border: 1px solid var(--line); border-radius: var(--r-sm); padding: 12px 14px; outline: 0; min-height: 340px; resize: vertical; font-size: 14.5px; line-height: 1.8; background: var(--bg); }
+  .editor textarea:focus { border-color: var(--accent); background: var(--panel); }
+
+  /* Markdown 工具栏 */
+  .mdbar { display: flex; gap: 2px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
+  .mdbar button { border: 1px solid transparent; background: none; color: var(--muted); font-size: 12.5px; min-width: 28px; height: 28px; border-radius: 6px; padding: 0 7px; }
+  .mdbar button:hover { background: var(--accent-soft); color: var(--accent); }
+  .mdbar .sep { width: 1px; height: 16px; background: var(--line); margin: 0 5px; }
+
+  /* 标签选择：chips 从正文解析同步，点选即写入/移除正文里的 #标签 */
+  .tagrow { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
+  .tagrow .lbl { font-size: 11.5px; color: var(--faint); margin-right: 2px; }
+  .tagchip { border: 1px solid transparent; background: var(--raised); color: var(--muted); font-size: 12px; padding: 2px 10px; border-radius: 999px; }
+  .tagchip:hover { border-color: var(--accent); color: var(--accent); }
+  .tagchip.sel { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  .newtag { width: 96px; border: 1px dashed var(--line); border-radius: 999px; padding: 2px 10px; font-size: 12px; outline: 0; background: none; }
+  .newtag:focus { border-color: var(--accent); }
+
+  /* 实时预览 */
+  .pv { margin-top: 12px; }
+  .pv .pvlabel { font-size: 10.5px; letter-spacing: .12em; color: var(--faint); margin-bottom: 4px; }
+  .pv .pvbody { border: 1px dashed var(--line); border-radius: var(--r-sm); padding: 12px 14px; background: var(--bg); min-height: 48px; }
+
+  .edbar { display: flex; gap: 8px; align-items: center; margin-top: 12px; }
+  .edbar .hint { margin-left: auto; }
+
+  /* Markdown 渲染 */
+  .md { font-size: 14px; line-height: 1.75; word-break: break-word; }
+  .md p { margin: 0 0 6px; }
+  .md p:last-child { margin-bottom: 0; }
+  .md h2, .md h3, .md h4 { margin: 10px 0 4px; }
+  .md h2 { font-size: 16px; }
+  .md h3 { font-size: 15px; }
+  .md h4 { font-size: 14px; }
+  .md h2:first-child, .md h3:first-child, .md h4:first-child { margin-top: 0; }
+  .md ul, .md ol { margin: 4px 0 8px; padding-left: 22px; }
+  .md li { margin: 1px 0; }
+  .md li.task { list-style: none; margin-left: -20px; }
+  .md li.task label { display: flex; gap: 8px; align-items: baseline; }
+  .md li.task.done span { color: var(--faint); text-decoration: line-through; }
+  .md .taskcb { accent-color: var(--accent); flex: none; transform: translateY(1.5px); }
+  .md blockquote { border-left: 3px solid var(--line); color: var(--muted); padding: 2px 12px; margin: 6px 0; }
+  .md code { font-family: var(--mono); font-size: 12.5px; background: var(--raised); padding: 1px 5px; border-radius: 5px; }
+  .md pre { background: var(--raised); border-radius: var(--r-sm); padding: 10px 12px; overflow-x: auto; margin: 6px 0; }
+  .md pre code { background: none; padding: 0; }
+  .md a { color: var(--accent); }
+  .md del { color: var(--faint); }
+  .md mark { background: var(--accent-soft); color: var(--accent); padding: 0 3px; border-radius: 3px; }
+  .md hr { border: 0; border-top: 1px solid var(--line); margin: 10px 0; }
+  .md img { max-width: 100%; border-radius: var(--r-sm); }
+  .md table { border-collapse: collapse; margin: 6px 0 10px; font-size: 13px; }
+  .md th, .md td { border: 1px solid var(--line); padding: 5px 10px; }
+  .md th { background: var(--raised); font-weight: 600; }
+  .md .tag { color: var(--accent); font-weight: 600; }
+
+  /* 汇总 */
+  .stats { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+  .search { width: 100%; border: 1px solid var(--line); border-radius: var(--r-sm); padding: 9px 12px; outline: 0; background: var(--panel); margin-bottom: 14px; }
+  .search:focus { border-color: var(--accent); }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-md); padding: 16px 20px; margin-bottom: 12px; }
+  .card h2 { font-size: 15px; margin-bottom: 8px; }
+  .card h2 .hint { font-size: 12px; color: var(--faint); font-weight: 400; margin-left: 6px; }
+  .drow { display: grid; grid-template-columns: 108px 1fr 26px; gap: 10px; align-items: center; padding: 7px 6px; border-top: 1px solid var(--line-soft); font-size: 13.5px; cursor: pointer; border-radius: 6px; }
+  .drow:first-of-type { border-top: 0; }
+  .drow:hover { background: var(--raised); }
+  .drow .d { font-family: var(--mono); font-size: 11px; color: var(--faint); }
+  .drow .s { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .drow .go { font-size: 11px; color: var(--faint); opacity: 0; transition: opacity .16s; }
+  .drow:hover .go { opacity: 1; }
+  .rowdel { border: 0; background: none; color: var(--faint); font-size: 12px; width: 24px; height: 24px; border-radius: 6px; opacity: 0; transition: opacity .16s; }
+  .drow:hover .rowdel { opacity: 1; }
+  .rowdel:hover { color: var(--neg); background: #fbf1ef; }
+  .empty { color: var(--faint); font-size: 13px; padding: 14px 0; text-align: center; }
+
+  .primary { background: var(--accent); color: var(--accent-ink); border: 0; border-radius: var(--r-sm); padding: 8px 16px; font-size: 13.5px; font-weight: 600; }
+  .ghost { background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: var(--r-sm); padding: 7px 12px; font-size: 13px; }
+  .ghost:hover { border-color: var(--accent); color: var(--accent); }
+  .ghost.danger:hover { border-color: var(--neg); color: var(--neg); }
+  .ghost.small, .primary.small { padding: 4px 10px; font-size: 12.5px; }
+
+  .toast { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%) translateY(20px); opacity: 0; pointer-events: none; background: var(--ink); color: #fff; padding: 10px 14px; border-radius: 10px; font-size: 13px; display: flex; gap: 14px; align-items: center; transition: all .22s var(--ease); z-index: 20; }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); pointer-events: auto; }
+  .toast button { background: none; border: 0; color: #9ddcc7; font-weight: 600; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<aside class="side">
+  <div class="brand">专注<em>.</em> 任务</div>
+  <nav class="nav">
+    <button>我的计划</button>
+    <button>目标</button>
+    <button>习惯</button>
+    <button>番茄专注</button>
+    <button>统计</button>
+    <button>复盘</button>
+    <button class="is-active">灵感</button>
+    <button>记账本</button>
+    <button>设置</button>
+  </nav>
+  <div class="side-foot">灵感模块演示 <b>v4</b> · 内嵌示例数据<br>所有操作只改页面状态</div>
+</aside>
+
+<main>
+  <div class="overline">INSPIRATION</div>
+  <h1>灵感</h1>
+  <div class="motto"><b>趁忘之前记下来，一句也算数。</b>Markdown 随意写，#标签 自动归组。</div>
+
+  <div class="switch">
+    <button class="on" data-v="write" onclick="setView('write')">记录</button>
+    <button data-v="digest" onclick="setView('digest')">汇总</button>
+  </div>
+
+  <!-- 记录页：只有编辑器 -->
+  <div id="v-write">
+    <div class="editor">
+      <div class="edhead">
+        <span class="st" id="edstate">新灵感</span>
+        <span class="hint">Markdown · 边写边看预览 · Ctrl+Enter 保存</span>
+      </div>
+      <div class="mdbar">
+        <button onclick="mdAct('bold')" title="加粗 **"><b>B</b></button>
+        <button onclick="mdAct('italic')" title="斜体 *"><i>I</i></button>
+        <button onclick="mdAct('del')" title="删除线 ~~"><s>S</s></button>
+        <button onclick="mdAct('mark')" title="高亮 ==">==</button>
+        <span class="sep"></span>
+        <button onclick="mdLine('## ')" title="标题 ##">H</button>
+        <button onclick="mdLine('- ')" title="列表 -">•</button>
+        <button onclick="mdLine('- [ ] ')" title="任务 - [ ]">☑</button>
+        <button onclick="mdLine('> ')" title="引用 >">❝</button>
+        <span class="sep"></span>
+        <button onclick="mdAct('code')" title="行内代码">&lt;/&gt;</button>
+        <button onclick="mdBlock('code')" title="代码块">¶</button>
+        <button onclick="mdBlock('table')" title="插入表格">⊞</button>
+        <button onclick="mdAct('link')" title="链接">🔗</button>
+      </div>
+      <textarea id="ed" placeholder="此刻在想什么？一句也算数。"></textarea>
+      <div class="tagrow" id="tagrow"></div>
+      <div class="pv" id="edpv" style="display:none">
+        <div class="pvlabel">预览</div>
+        <div class="md pvbody" id="edprev"></div>
+      </div>
+      <div class="edbar">
+        <button class="primary" id="edsave" onclick="saveNote()">记下</button>
+        <button class="ghost" id="edcancel" style="display:none" onclick="resetEditor()">取消编辑</button>
+        <button class="ghost danger" id="eddel" style="display:none" onclick="delEditing()">删除</button>
+        <span class="hint">标签点选即写入正文 #标签，再点一次移除</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- 汇总页 -->
+  <div id="v-digest" class="hidden">
+    <div class="stats" id="stats"></div>
+    <input class="search" id="q" placeholder="搜索灵感内容…" oninput="renderDigest()">
+    <div id="groups"></div>
+  </div>
+</main>
+
+<div class="toast" id="toast"><span id="toastMsg"></span><button id="toastUndo" class="hidden">撤销</button></div>
+
+<script>
+/* ───────── 工具 ───────── */
+// 本地时区格式化：toISOString() 会转 UTC，在东八区会把日期往前挪一天
+const fmt = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const TODAY = fmt(new Date());
+const addDays = (s, n) => { const d = new Date(s + 'T00:00:00'); d.setDate(d.getDate() + n); return fmt(d); };
+const nowHM = () => { const d = new Date(); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+function fmtTime(ts) { // 'YYYY-MM-DD HH:mm'
+  const d = ts.slice(0, 10), tm = ts.slice(11);
+  if (d === TODAY) return '今天 ' + tm;
+  if (d === addDays(TODAY, -1)) return '昨天 ' + tm;
+  const dt = new Date(d + 'T00:00:00');
+  return `${dt.getMonth() + 1}月${dt.getDate()}日 ${tm}`;
+}
+
+/* ───────── 标签：唯一数据源是正文里的 #标签，选择器只是读写正文的助手 ───────── */
+function parseTags(body) {
+  const out = [], re = /(?:^|[\s（(])#([\p{L}\p{N}_-]+)/gmu; let m;
+  while ((m = re.exec(body))) { if (!out.includes(m[1])) out.push(m[1]); }
+  return out;
+}
+function allTags() { // 全部灵感里出现过的标签，按使用次数排序
+  const cnt = new Map();
+  notes.forEach(n => parseTags(n.body).forEach(t => cnt.set(t, (cnt.get(t) || 0) + 1)));
+  return [...cnt.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'zh')).map(e => e[0]);
+}
+function syncTagChips() {
+  const cur = new Set(parseTags($('ed').value));
+  const tags = allTags();
+  cur.forEach(t => { if (!tags.includes(t)) tags.unshift(t); }); // 正文里刚写的新标签也要出现
+  $('tagrow').innerHTML = '<span class="lbl">标签</span>' + tags.map(t =>
+    `<button class="tagchip${cur.has(t) ? ' sel' : ''}" data-t="${esc(t)}" onclick="toggleTag(this.dataset.t)">#${esc(t)}</button>`
+  ).join('') + '<input class="newtag" id="newtag" placeholder="＋ 新标签" />';
+  $('newtag').addEventListener('keydown', e => { if (e.key === 'Enter') addNewTag(); });
+}
+function toggleTag(t) {
+  const ed = $('ed');
+  if (parseTags(ed.value).includes(t)) {
+    const re = new RegExp('(^|[\\s（(])#' + t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\p{L}\\p{N}_-])', 'gmu');
+    ed.value = ed.value.replace(re, '$1').replace(/[ \t]{2,}/g, ' ').replace(/ +\n/g, '\n').replace(/\n{3,}/g, '\n\n');
+  } else {
+    ed.value = ed.value.trimEnd() + (ed.value.trim() ? ' ' : '') + '#' + t;
+  }
+  afterBodyChange();
+}
+function addNewTag() {
+  const inp = $('newtag');
+  const t = inp.value.trim().replace(/^#+/, '').replace(/\s+/g, '');
+  if (!t) return;
+  if (!parseTags($('ed').value).includes(t)) {
+    const ed = $('ed');
+    ed.value = ed.value.trimEnd() + (ed.value.trim() ? ' ' : '') + '#' + t;
+  }
+  afterBodyChange();
+  $('newtag').focus();
+}
+function afterBodyChange() {
+  const v = $('ed').value;
+  $('edpv').style.display = v.trim() ? '' : 'none';
+  $('edprev').innerHTML = renderMd(v);
+  syncTagChips();
+}
+
+/* ───────── Markdown 渲染（GFM 常用子集，无依赖） ───────── */
+// 行内规则。代码/图片/链接/自动链接先用占位符抽走，避免内部字符被后续规则误伤，最后统一还原。
+function inline(s) {
+  const stash = [];
+  const keep = html => { stash.push(html); return '\u0001' + (stash.length - 1) + '\u0001'; };
+  let out = esc(s);
+  out = out.replace(/`([^`]+)`/g, (m, c) => keep('<code>' + c + '</code>'));
+  out = out.replace(/!\[([^\]]*)\]\((https?:\/\/[^\s)]+)\)/g, (m, a, u) => keep('<img src="' + u + '" alt="' + a + '" loading="lazy">'));
+  out = out.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (m, t, u) => keep('<a href="' + u + '" target="_blank" rel="noopener">' + t + '</a>'));
+  out = out.replace(/(^|[\s（(])(https?:\/\/[^\s<)。，；！？、]+)/g, (m, p, u) => p + keep('<a href="' + u + '" target="_blank" rel="noopener">' + u + '</a>'));
+  out = out.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+  out = out.replace(/__([^_]+)__/g, '<strong>$1</strong>');
+  out = out.replace(/~~([^~]+)~~/g, '<del>$1</del>');
+  out = out.replace(/==([^=]+)==/g, '<mark>$1</mark>');
+  out = out.replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>');
+  out = out.replace(/(^|[\s（(])#([\p{L}\p{N}_-]+)/gu, '$1<span class="tag">#$2</span>');
+  return out.replace(/\u0001(\d+)\u0001/g, (m, i) => stash[+i]);
+}
+// 嵌套列表：按缩进宽度开闭 <ul>/<ol>；任务项渲染为只读 checkbox（预览用）
+function buildList(items) {
+  let html = ''; const stack = [];
+  const open = it => { stack.push({ indent: it.indent, ordered: it.ordered }); html += it.ordered ? '<ol>' : '<ul>'; };
+  const close = () => { html += stack.pop().ordered ? '</ol>' : '</ul>'; };
+  items.forEach(it => {
+    while (stack.length && it.indent < stack[stack.length - 1].indent) close();
+    if (!stack.length || it.indent > stack[stack.length - 1].indent) open(it);
+    else if (it.ordered !== stack[stack.length - 1].ordered) { close(); open(it); }
+    const task = it.text.match(/^\[([ xX])\]\s+(.*)/);
+    if (task) {
+      const done = task[1] !== ' ';
+      html += `<li class="task${done ? ' done' : ''}"><label><input type="checkbox" class="taskcb" disabled ${done ? 'checked' : ''}><span>${inline(task[2])}</span></label></li>`;
+    } else {
+      html += '<li>' + inline(it.text) + '</li>';
+    }
+  });
+  while (stack.length) close();
+  return html;
+}
+function renderMd(src) {
+  const lines = String(src).split('\n');
+  let html = '', i = 0;
+  const isTableSep = s => /^\s*\|?[\s:|-]+\|?\s*$/.test(s) && s.indexOf('-') !== -1;
+  while (i < lines.length) {
+    const t = lines[i].trimEnd(); let m;
+    if (!t.trim()) { i++; continue; }
+    // 代码块
+    if (/^```/.test(t.trim())) {
+      const buf = []; i++;
+      while (i < lines.length && !/^```/.test(lines[i].trim())) { buf.push(lines[i]); i++; }
+      i++; // 跳过收尾 ```
+      html += '<pre><code>' + esc(buf.join('\n')) + '</code></pre>';
+      continue;
+    }
+    // 标题：# → h2 … #### → h4（页面里不抢 h1；# 后需要空格，否则视为 #标签）
+    if (m = t.match(/^(#{1,4})\s+(.*)/)) {
+      const lv = Math.min(m[1].length + 1, 4);
+      html += `<h${lv}>` + inline(m[2]) + `</h${lv}>`; i++; continue;
+    }
+    // 分割线
+    if (/^\s*(-{3,}|\*{3,}|_{3,})\s*$/.test(t)) { html += '<hr>'; i++; continue; }
+    // 引用（连续 > 行合并为一段，>> 压平）
+    if (/^>\s?/.test(t)) {
+      const buf = [];
+      while (i < lines.length && /^>\s?/.test(lines[i].trimEnd())) { buf.push(lines[i].trimEnd().replace(/^>+\s?/, '')); i++; }
+      html += '<blockquote>' + buf.map(x => inline(x)).join('<br>') + '</blockquote>';
+      continue;
+    }
+    // 表格（表头行 + 分隔行 + 数据行，支持 :-- 对齐）
+    if (t.indexOf('|') !== -1 && i + 1 < lines.length && isTableSep(lines[i + 1])) {
+      const splitRow = r => { r = r.trim(); if (r.charAt(0) === '|') r = r.slice(1); if (r.slice(-1) === '|') r = r.slice(0, -1); return r.split('|').map(c => c.trim()); };
+      const head = splitRow(t);
+      const aligns = splitRow(lines[i + 1]).map(c => c.charAt(0) === ':' && c.slice(-1) === ':' ? 'center' : c.slice(-1) === ':' ? 'right' : 'left');
+      i += 2;
+      const rows = [];
+      while (i < lines.length && lines[i].trim() && lines[i].indexOf('|') !== -1) { rows.push(splitRow(lines[i].trimEnd())); i++; }
+      html += '<table><thead><tr>' + head.map((c, j) => `<th style="text-align:${aligns[j] || 'left'}">` + inline(c) + '</th>').join('') + '</tr></thead><tbody>'
+        + rows.map(r => '<tr>' + r.map((c, j) => `<td style="text-align:${aligns[j] || 'left'}">` + inline(c) + '</td>').join('') + '</tr>').join('')
+        + '</tbody></table>';
+      continue;
+    }
+    // 列表（连续行收集后按缩进嵌套；支持 - * + 与 1. 1) 两种有序写法）
+    if (/^(\s*)([-*+]|\d+[.)])\s+/.test(t)) {
+      const items = [];
+      while (i < lines.length) {
+        const mm = lines[i].trimEnd().match(/^(\s*)([-*+]|\d+[.)])\s+(.*)/);
+        if (!mm) break;
+        items.push({ indent: mm[1].replace(/\t/g, '  ').length, ordered: /^\d/.test(mm[2]), text: mm[3] });
+        i++;
+      }
+      html += buildList(items);
+      continue;
+    }
+    // 段落：吃到空行或下一个块级元素为止
+    const buf = [t]; i++;
+    while (i < lines.length) {
+      const nt = lines[i].trimEnd();
+      if (!nt.trim() || /^(#{1,4}\s|```|>\s?|\s*[-*+]\s|\s*\d+[.)]\s)/.test(nt) || /^\s*(-{3,}|\*{3,}|_{3,})\s*$/.test(nt)) break;
+      if (nt.indexOf('|') !== -1 && i + 1 < lines.length && isTableSep(lines[i + 1])) break;
+      buf.push(nt); i++;
+    }
+    html += '<p>' + buf.map(x => inline(x)).join('<br>') + '</p>';
+  }
+  return html;
+}
+// 汇总列表用的纯文本摘要
+function plain(body) {
+  return body
+    .replace(/```[\s\S]*?```/g, ' [代码] ')
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/^\s*\|?[\s:|-]+\|?\s*$/gm, ' ')
+    .replace(/\|/g, ' ')
+    .replace(/^\s*[-*+]\s+\[[ xX]\]\s*/gm, '')
+    .replace(/^[#>\s-]+/gm, '')
+    .replace(/[*`~=]/g, '')
+    .replace(/\s+/g, ' ').trim();
+}
+
+/* ───────── 示例数据 ───────── */
+let seq = 100;
+let notes = [
+  { id: 1, ts: TODAY + ' 09:41', body: '给灵感模块起名的纠结：\n\n| 候选 | 优点 | 缺点 |\n| --- | --- | --- |\n| 闪念 | 快 | 显得留不住 |\n| 灵感 | 准 | 普通 |\n| 火花 | 有画面感 | 略文艺 |\n\n> 名字要好叫到「脱口而出」的程度' },
+  { id: 2, ts: addDays(TODAY, -1) + ' 22:15', body: '记账本月报可以加一个「拿铁因子」提示：==连续 3 个月都在涨的类目==，值得点出来一行。 #产品' },
+  { id: 3, ts: addDays(TODAY, -1) + ' 08:10', body: '早上通勤想到的开场白：「我们不是在管理时间，是在管理注意力。」先存着，写周报序言也许用得上。 #写作' },
+  { id: 4, ts: addDays(TODAY, -3) + ' 21:03', body: 'SQLite 的 WAL 模式下读不阻塞写。灵感模块如果做全文搜索，直接 FTS5 就够了，不必引入外部搜索引擎：\n\n```\nCREATE VIRTUAL TABLE notes_fts USING fts5(body);\n```\n\n#技术' },
+  { id: 5, ts: addDays(TODAY, -4) + ' 23:40', body: '又想到复盘和灵感的关系：复盘是往回看，灵感是往前看，中间靠「明天一句」连起来。 #产品' },
+  { id: 6, ts: addDays(TODAY, -5) + ' 12:05', body: '「连续复盘 21 天」的徽章文案：不要叫~~徽章~~，叫「火候」。火候到了，自然有味道。 #写作' },
+  { id: 7, ts: addDays(TODAY, -6) + ' 19:22', body: '番茄钟提示音太硬，试试雨声里混一声很轻的梆子。 #产品' },
+  { id: 8, ts: addDays(TODAY, -7) + ' 07:58', body: '爸爸生日提前一周提醒，买他上次提过的那款剃须刀。 #生活' },
+  { id: 9, ts: addDays(TODAY, -8) + ' 22:31', body: '目标页的进度环可以考虑换成「水位」，涨比转更有积累感。 #产品' },
+  { id: 10, ts: addDays(TODAY, -9) + ' 20:14', body: '写文章的结构：**观点 → 反例 → 边界**。\n\n- 先抛结论\n- 再找反例\n  - 反例要找最强的那个\n  - 打不倒反例的观点才值得写\n- 最后划边界\n\n参考 [Paul Graham 的写法](https://paulgraham.com)。 #写作' },
+  { id: 11, ts: addDays(TODAY, -11) + ' 16:47', body: '周末打印任务纸试验：\n\n- [x] 打印本周任务\n- [ ] 贴到书桌前的墙上\n- [ ] 对比「纸上的今天」和「屏幕上的今天」\n\n#生活' },
+  { id: 12, ts: addDays(TODAY, -13) + ' 09:12', body: '热力图 18 周改成「最近 100 天」会不会更直觉？整数比周数好懂。 #产品' },
+  { id: 13, ts: addDays(TODAY, -15) + ' 23:55', body: '失眠时的口诀：不评价今天，只安排明天。\n\n---\n\n想三遍就睡着了。 #生活' },
+  { id: 14, ts: addDays(TODAY, -18) + ' 14:20', body: '「灵感」模块的最小闭环：记下来 → 偶尔翻到 → 有一句进了任务或文章，就值了。 #产品' },
+];
+let editingId = null; // null = 新灵感；否则正在编辑已有条目
+
+/* ───────── 视图切换 ───────── */
+function setView(v) {
+  document.querySelectorAll('.switch button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
+  $('v-write').classList.toggle('hidden', v !== 'write');
+  $('v-digest').classList.toggle('hidden', v !== 'digest');
+  if (v === 'digest') renderDigest();
+}
+
+/* ───────── 编辑器 ───────── */
+function loadNote(id) { // 汇总页点条目 → 回到记录页继续编辑
+  const n = notes.find(n => n.id === id);
+  if (!n) return;
+  editingId = id;
+  $('ed').value = n.body;
+  $('edstate').textContent = '编辑 · ' + fmtTime(n.ts);
+  $('edsave').textContent = '保存';
+  $('edcancel').style.display = '';
+  $('eddel').style.display = '';
+  afterBodyChange();
+  setView('write');
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+  $('ed').focus();
+}
+function resetEditor() {
+  editingId = null;
+  $('ed').value = '';
+  $('edstate').textContent = '新灵感';
+  $('edsave').textContent = '记下';
+  $('edcancel').style.display = 'none';
+  $('eddel').style.display = 'none';
+  afterBodyChange();
+}
+function saveNote() {
+  const v = $('ed').value.trim();
+  if (!v) { toast('先写点什么，一句也算数'); return; }
+  if (editingId != null) {
+    const n = notes.find(n => n.id === editingId);
+    if (n) n.body = v;
+    toast('已保存');
+  } else {
+    notes.unshift({ id: ++seq, ts: TODAY + ' ' + nowHM(), body: v });
+    toast('已记下，到「汇总」查看');
+  }
+  resetEditor();
+  renderDigest();
+}
+function delEditing() { if (editingId != null) delNote(editingId); }
+function delNote(id) {
+  const i = notes.findIndex(n => n.id === id); const [n] = notes.splice(i, 1);
+  if (editingId === id) resetEditor();
+  renderDigest();
+  toast('已删除', () => { notes.splice(i, 0, n); renderDigest(); });
+}
+
+/* 工具栏动作：行内包裹 */
+function mdAct(kind) {
+  const ta = $('ed');
+  const acts = {
+    bold:   ['**', '**', '加粗文字'],
+    italic: ['*', '*', '斜体文字'],
+    del:    ['~~', '~~', '删除线'],
+    mark:   ['==', '==', '高亮'],
+    code:   ['`', '`', '代码'],
+    link:   ['[', '](https://)', '链接文字'],
+  };
+  const a = acts[kind]; if (!a) return;
+  const s = ta.selectionStart, e = ta.selectionEnd;
+  const sel = ta.value.slice(s, e) || a[2];
+  ta.value = ta.value.slice(0, s) + a[0] + sel + a[1] + ta.value.slice(e);
+  ta.focus();
+  ta.selectionStart = s + a[0].length;
+  ta.selectionEnd = s + a[0].length + sel.length;
+  ta.dispatchEvent(new Event('input'));
+}
+/* 工具栏动作：行首前缀（标题/列表/任务/引用），选区多行逐行加 */
+function mdLine(prefix) {
+  const ta = $('ed');
+  const s = ta.selectionStart, e = ta.selectionEnd;
+  const ls = ta.value.lastIndexOf('\n', s - 1) + 1;
+  const out = ta.value.slice(ls, e).split('\n').map(l => l.indexOf(prefix) === 0 ? l : prefix + l).join('\n');
+  ta.value = ta.value.slice(0, ls) + out + ta.value.slice(e);
+  ta.focus();
+  ta.selectionStart = ls; ta.selectionEnd = ls + out.length;
+  ta.dispatchEvent(new Event('input'));
+}
+/* 工具栏动作：块插入（代码块/表格模板） */
+function mdBlock(kind) {
+  const ta = $('ed');
+  const tpl = kind === 'table'
+    ? '\n| 列一 | 列二 | 列三 |\n| --- | --- | --- |\n|  |  |  |\n'
+    : '\n```\n\n```\n';
+  const s = ta.selectionStart;
+  ta.value = ta.value.slice(0, s) + tpl + ta.value.slice(ta.selectionEnd);
+  ta.focus();
+  ta.selectionStart = ta.selectionEnd = s + tpl.length;
+  ta.dispatchEvent(new Event('input'));
+}
+
+/* ───────── 汇总视图 ───────── */
+function renderDigest() {
+  const q = $('q').value.trim().toLowerCase();
+  const week = notes.filter(n => n.ts.slice(0, 10) >= addDays(TODAY, -6)).length;
+  const tags = allTags();
+  $('stats').innerHTML =
+    `<span class="chip accent">共 ${notes.length} 条</span>` +
+    `<span class="chip">本周 ${week} 条</span>` +
+    `<span class="chip">${tags.length} 个标签</span>`;
+
+  const list = notes.filter(n => !q || n.body.toLowerCase().includes(q));
+  const groups = new Map();
+  list.forEach(n => {
+    const ts = parseTags(n.body);
+    (ts.length ? ts : ['未标记']).forEach(t => {
+      if (!groups.has(t)) groups.set(t, []);
+      groups.get(t).push(n);
+    });
+  });
+  const sorted = [...groups.entries()].sort((a, b) =>
+    (a[0] === '未标记') - (b[0] === '未标记') || b[1].length - a[1].length || a[0].localeCompare(b[0], 'zh'));
+
+  $('groups').innerHTML = sorted.length ? sorted.map(([t, arr]) => `
+    <div class="card"><h2>${t === '未标记' ? '未标记' : '#' + esc(t)}<span class="hint">${arr.length} 条</span></h2>
+      ${arr.map(n => `<div class="drow" onclick="loadNote(${n.id})" title="点击载入编辑器">
+        <span class="d">${fmtTime(n.ts)}</span><span class="s">${esc(plain(n.body)).slice(0, 90)}</span>
+        <button class="rowdel" title="删除" onclick="event.stopPropagation();delNote(${n.id})">✕</button>
+      </div>`).join('')}
+    </div>`).join('')
+    : '<div class="empty">没有匹配的灵感。</div>';
+}
+
+/* ───────── toast ───────── */
+let toastTimer, undoFn;
+function toast(msg, undo) {
+  $('toastMsg').textContent = msg; undoFn = undo;
+  $('toastUndo').classList.toggle('hidden', !undo);
+  $('toast').classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => $('toast').classList.remove('show'), 4200);
+}
+$('toastUndo').onclick = () => { undoFn && undoFn(); $('toast').classList.remove('show'); };
+
+/* ───────── 初始化 ───────── */
+$('ed').addEventListener('input', afterBodyChange);
+$('ed').addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') saveNote();
+});
+syncTagChips();
+renderDigest();
+</script>
+</body>
+</html>

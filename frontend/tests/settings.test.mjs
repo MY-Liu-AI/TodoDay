@@ -69,7 +69,7 @@ test("settings view surfaces encryption-missing and owner-only states", () => {
 
 test("settings dialogs are opened from the sidebar menu, no settings page", () => {
   // 不再有设置页：页面联合类型里没有 settings，也没有 page = 'settings' 跳转。
-  assert.match(app, /ref<"tasks" \| "focus" \| "goals" \| "habits" \| "ledger" \| "stats">\("tasks"\)/);
+  assert.match(app, /ref<"tasks" \| "focus" \| "goals" \| "habits" \| "ledger" \| "inspiration" \| "stats">\("tasks"\)/);
   assert.doesNotMatch(app, /page === 'settings'/);
   assert.match(app, /import SettingsView from "\.\/components\/SettingsView\.vue"/);
   // 弹框常驻挂载，侧栏菜单经 ref 直接打开。

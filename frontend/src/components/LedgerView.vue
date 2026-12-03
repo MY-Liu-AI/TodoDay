@@ -1,10 +1,14 @@
 <script setup lang="ts">
-/* 记账本页：账本总览（流水分析 + 流水）/ 分类预算 两个视图，
+/* 记账本页：账本总览（洞察 + 流水分析 + 流水）/ 分类预算（预算盘 + 预算）两个视图，
  * 与目标页同一套 view-switch 分段切换（纯组件内状态、不持久化）。
- * 流水分析 = 与上月对比（支出/收入/结余 + 环比）+ 分类支出排行（占比条形），
- * 全部由 st.txs 推导、与流水列表恒同口径；上月汇总单独拉 stats，失败降级。
+ * 洞察卡（2026-11-19，产品调研落地）：一句话回答「钱去哪了/有没有反常」——
+ * 本周 vs 上周、本月 vs 上月、预算预警，全部由 st.txs/上月汇总/预算推导，
+ * 样本不足的行如实不出；周以周一为始锚定自然边界（新起点效应），月初/周一
+ * 给「新的一月/一周开始了」的正向锚而不是翻旧账。
  * 分类预算是长期月度预算（每分类一条，设置一次每月沿用），按当前展示月
- * 的花费考核进度；花费同样从 st.txs 推导。页面挂载期间 N 键唤起记一笔。 */
+ * 的花费考核进度；顶部预算盘把分类预算合成防守盘（合计/已花/余量/预算外），
+ * 有收入时给「守住预算的月底结余」并一键立成存钱目标（预算挂目标）。
+ * 页面挂载期间 N 键唤起记一笔。 */
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { C } from "../copy";
 import {
@@ -19,23 +23,33 @@ import {
   renameCategory,
   removeCategory,
   fetchMonthStats,
+  loadMailConfig,
+  requestPage,
+  requestSettings,
+  requestNewGoal,
 } from "../store";
 import type { WireTx } from "../api";
 import { TODAY } from "../lib/todo.js";
+import { dateValue } from "../lib/model.js";
 import {
+  budgetSummary,
+  budgetWatchRows,
   catBarSeries,
   colorOf,
   dailyExpSeries,
   fmtBarMoney,
   fmtDayHead,
+  fmtMD,
   fmtMoney,
   fmtMonthTitle,
   groupTxByDay,
   momPct,
+  monthInsight,
   monthKeyOf,
   monthTotals,
   prevMonthKey,
   spendByCategory,
+  weekInsight,
 } from "../lib/ledger.js";
 import Icon from "./Icon.vue";
 import LedgerSheet from "./LedgerSheet.vue";
@@ -179,7 +193,129 @@ const momCards = computed(() => {
   return raw.map((c) => ({ ...c, delta: prevStats.value ? momLabel(c.cur, c.prev ?? 0) : "—" }));
 });
 
+/* ── 洞察卡：一句话回答「钱去哪了/有没有反常」 ──────────────────────
+ * 全部从当月流水 + 上月汇总 + 预算推导，恒同口径；样本不足的行不出，
+ * 整卡无行则隐藏。措辞规则：可行动 > 精确——超支行给负向色 + 「距月底
+ * 还有 N 天」的回头余地，不给干巴巴的百分比。周行只在看当月时有意义
+ * （过去的月回不到「本周」）。 */
+const currentMonthKey = dateValue(TODAY).slice(0, 7);
+const todayStr = dateValue(TODAY);
+const isCurrentMonth = computed(() => monthKeyOf(month.value) === currentMonthKey);
+const todayDay = new Date(TODAY).getDate();
+/* 当月只看当月的前 10 天不与整月基数比（半月都没过完，环比必然失真）。 */
+const monthWowOk = computed(() => !isCurrentMonth.value || todayDay >= 10);
+const daysLeft = computed(() => {
+  const [y, m] = currentMonthKey.split("-").map(Number);
+  return new Date(y, m, 0).getDate() - todayDay;
+});
+
+const insights = computed(() => {
+  const lines: { text: string; neg?: boolean }[] = [];
+  if (isCurrentMonth.value) {
+    const w = weekInsight(st.txs, currentMonthKey, todayStr);
+    if (w) {
+      let t = C.ledgerInsightWeek
+        .replace("{n}", String(w.week.index))
+        .replace("{range}", `${fmtMD(w.week.start)}–${fmtMD(w.week.end)}`)
+        .replace("{amt}", fmtMoney(w.amountFen));
+      if (w.wowNew) t += C.ledgerInsightWeekWowNew;
+      else if (w.wowPct !== null) {
+        t += C.ledgerInsightWeekWow.replace("{dir}", w.wowPct > 0 ? C.dirUp : w.wowPct < 0 ? C.dirDown : "").replace(
+          "{pct}",
+          String(Math.abs(w.wowPct)),
+        );
+      }
+      if (w.top && w.top.pct >= 40) t += C.ledgerInsightWeekTop.replace("{cat}", w.top.category).replace("{pct}", String(w.top.pct));
+      lines.push({ text: t });
+    }
+  }
+  const mi = monthInsight(st.txs, prevStats.value?.exp ?? null);
+  if (mi) {
+    let t = C.ledgerInsightMonth.replace("{amt}", fmtMoney(mi.amountFen));
+    if (monthWowOk.value && mi.wowPct !== null) {
+      t += C.ledgerInsightMonthWow.replace("{dir}", mi.wowPct > 0 ? C.dirUp : mi.wowPct < 0 ? C.dirDown : "").replace(
+        "{pct}",
+        String(Math.abs(mi.wowPct)),
+      );
+    } else if (prevStats.value && prevStats.value.exp === 0) {
+      t += C.ledgerInsightMonthFirst;
+    }
+    if (mi.top) t += C.ledgerInsightMonthTop.replace("{cat}", mi.top.category).replace("{pct}", String(mi.top.pct));
+    lines.push({ text: t, neg: monthWowOk.value && mi.wowPct !== null && mi.wowPct > 20 });
+  }
+  /* 预算预警取最紧迫两行；「距月底还有 N 天」只挂最后一行，不每行重复。 */
+  const watchRows = budgetWatchRows(st.budgets, spend.value).slice(0, 2) as {
+    category: string;
+    amountFen: number;
+    spent: number;
+    pct: number;
+  }[];
+  watchRows.forEach((r, i) => {
+    const over = r.pct > 100;
+    let t = over
+      ? C.ledgerInsightBudgetOver.replace("{cat}", r.category).replace("{amt}", fmtMoney(r.spent - r.amountFen))
+      : C.ledgerInsightBudget.replace("{cat}", r.category).replace("{pct}", String(r.pct)).replace(
+          "{amt}",
+          fmtMoney(Math.max(0, r.amountFen - r.spent)),
+        );
+    if (i === watchRows.length - 1 && isCurrentMonth.value && daysLeft.value > 0) {
+      t += C.ledgerInsightBudgetLeftDays.replace("{n}", String(daysLeft.value));
+    }
+    lines.push({ text: t, neg: over });
+  });
+  return lines;
+});
+
+/* 新起点锚：只在看当月、且今天落在自然边界附近时出现——周一给周的锚、
+ * 月前三天给月的锚。正向陈述（新的一X开始了），不翻旧账。 */
+const freshLine = computed(() => {
+  if (!isCurrentMonth.value) return "";
+  if (todayDay <= 3) return C.ledgerInsightFreshMonth;
+  return (new Date(TODAY).getDay() + 6) % 7 === 0 ? C.ledgerInsightFreshWeek : "";
+});
+
+/* 口径标注：账本只覆盖「已入账账单」，现金/未接入渠道不在其中——把盲区
+ * 摆在明处，不让用户对着缺口猜是漏记还是丢钱。常驻低干预注释，不弹不拦。 */
+const scopeLine = computed((): { text: string; setup: boolean } => {
+  const m = st.mail;
+  if (!m || !m.configured || !m.authCodeSet) return { text: C.ledgerScopeManual, setup: true };
+  if (!m.senders.trim()) return { text: C.ledgerScopeMailNoSenders, setup: false };
+  const senders = m.senders
+    .split("|")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const shown = senders
+    .slice(0, 2)
+    .join("、");
+  const more = senders.length > 2 ? C.ledgerScopeMailMore.replace("{n}", String(senders.length - 2)) : "";
+  const state = m.running ? C.ledgerScopeRunning : m.enabled ? "" : C.ledgerScopeStopped;
+  return {
+    text: C.ledgerScopeMail.replace("{n}", String(senders.length)).replace("{list}", shown + more).replace("{state}", state),
+    setup: false,
+  };
+});
+
 /* ── 分类预算 ─────────────────────────────────────────────────────────── */
+
+/* 预算盘：把分类预算合成一个防守盘——合计/已花/余量/预算外花销单列
+ * （边界诚实：没设预算的分类不在「守住预算」的承诺里）。 */
+const board = computed(() => budgetSummary(st.budgets, spend.value));
+const boardPct = computed(() => (board.value.total > 0 ? Math.round((board.value.inSpent / board.value.total) * 100) : 0));
+
+/* 「立成存钱目标」的口径：守住预算的月底结余下限 = 收入 − 预算合计 − 预算外
+ * 已花。只有看当月、本月记了收入、且下限为正时才给出口——没有收入不谈
+ * 结余，如实不画饼（这也让「记收入」本身成为提醒）。 */
+const netFloor = computed(() => totals.value.inc - board.value.total - board.value.outSpent);
+const ctaAmount = computed(() => (isCurrentMonth.value && netFloor.value > 0 ? netFloor.value : 0));
+function makeSavingsGoal() {
+  const amt = fmtMoney(ctaAmount.value);
+  st.goalPrefill = {
+    title: `每月存下 ${amt}`,
+    goalText: `守住预算，把每月约 ${amt} 的结余固定存下来。`,
+  };
+  requestPage("goals");
+  requestNewGoal();
+}
 
 /* 预算行 = 预算 + 当月已花（同一份 st.txs 推导）。 */
 const budgetRows = computed(() =>
@@ -329,9 +465,14 @@ function onKey(e: KeyboardEvent) {
   }
 }
 /* 分类柱图按工作区清单出柱（清单外的旧名折「其他」），总览同样需要
- * 清单才能画对——挂载即拉（幂等，已加载则跳过）。修复刷新后总览先
- * 渲染、支出全被折进「其他」的时序问题。 */
+ * 清单才能画对——挂载即拉（幂等，已加载则跳过）。预算与邮箱配置同理：
+ * 洞察卡的预算预警行与口径标注都靠这两份视图，失败降级为「未配置」
+ * 口径文案，不阻塞页面。 */
 onMounted(loadCategories);
+onMounted(() => {
+  loadBudgets();
+  loadMailConfig();
+});
 onMounted(() => window.addEventListener("keydown", onKey));
 onUnmounted(() => {
   window.removeEventListener("keydown", onKey);
@@ -386,9 +527,21 @@ function dayNetText(g: { exp: number; inc: number }): string {
       </div>
     </div>
 
-    <!-- ── 账本总览：流水分析 + 流水 ── -->
+    <!-- ── 账本总览：洞察 + 流水分析 + 流水 ── -->
     <template v-if="view === 'overview'">
       <section class="ledger-analysis" :aria-label="C.ledgerAnalysis">
+        <!-- 洞察卡：一句话回答「钱去哪了/有没有反常」，可行动措辞。
+             样本不足的行不出，整卡无行则隐藏（列表与图表照常）。 -->
+        <section v-if="insights.length" class="ledger-insight" :aria-label="C.ledgerInsightTitle">
+          <div class="ledger-insight-head">
+            <h3>{{ C.ledgerInsightTitle }}</h3>
+            <span v-if="freshLine" class="ledger-insight-fresh">{{ freshLine }}</span>
+          </div>
+          <ul>
+            <li v-for="(l, i) in insights" :key="i" :class="{ 'is-neg': l.neg }">{{ l.text }}</li>
+          </ul>
+        </section>
+
         <div class="ledger-mom">
           <div v-for="card in momCards" :key="card.label" class="ledger-mom-card">
             <span class="ledger-mom-label">{{ card.label }}</span>
@@ -442,6 +595,15 @@ function dayNetText(g: { exp: number; inc: number }): string {
             </div>
           </template>
         </div>
+
+        <!-- 口径标注：只覆盖已入账账单。已配置邮箱导入时列来源与运行态；
+             未配置时给「接入邮箱账单」入口。常驻注释，不弹不拦。 -->
+        <p class="ledger-scope">
+          <span>{{ scopeLine.text }}</span>
+          <button class="text-button" @click="requestSettings('mail')">
+            {{ scopeLine.setup ? C.ledgerScopeSetup : C.ledgerScopeManage }}
+          </button>
+        </p>
       </section>
 
       <div class="ledger-listhead">
@@ -482,9 +644,43 @@ function dayNetText(g: { exp: number; inc: number }): string {
       </template>
     </template>
 
-    <!-- ── 分类预算：长期月度预算，按当前展示月考核 ── -->
+    <!-- ── 分类预算：预算盘 + 长期月度预算，按当前展示月考核 ── -->
     <section v-else class="ledger-budget" :aria-label="C.ledgerViewBudget">
       <p class="ledger-tip ledger-budget-hint">{{ C.ledgerBudgetHint }}</p>
+
+      <!-- 预算盘：防守盘汇总（合计/已花/余量/预算外）。有收入时给月底结余
+           下限与「立成存钱目标」出口——预算挂目标，防守变积攒。全零不显示。 -->
+      <section v-if="board.total || board.inSpent || board.outSpent" class="ledger-board" :aria-label="C.ledgerBudgetBoard">
+        <div class="ledger-board-head">
+          <h3>{{ C.ledgerBudgetBoard }}</h3>
+          <span class="ledger-tip">{{ C.ledgerBudgetBoardTotal.replace("{amt}", fmtMoney(board.total)) }}</span>
+        </div>
+        <div class="ledger-board-main">
+          <b :class="board.inSpent > board.total ? 'is-neg' : ''">{{ fmtMoney(board.inSpent) }}</b>
+          <span class="ledger-board-pct">{{ boardPct }}%</span>
+        </div>
+        <div class="ledger-board-track">
+          <i :style="{ width: Math.min(100, boardPct) + '%' }" :class="{ 'is-over': boardPct > 100 }" />
+        </div>
+        <p class="ledger-board-line">
+          {{
+            board.inSpent <= board.total
+              ? C.ledgerBudgetBoardLeft.replace("{amt}", fmtMoney(board.left))
+              : C.ledgerBudgetBoardOver.replace("{amt}", fmtMoney(board.inSpent - board.total))
+          }}
+        </p>
+        <p v-if="board.outSpent" class="ledger-board-line is-muted">
+          {{ C.ledgerBudgetBoardOut.replace("{amt}", fmtMoney(board.outSpent)).replace("{n}", String(board.outCount)) }}
+        </p>
+        <p v-if="totals.inc" class="ledger-board-line" :class="totals.net < 0 ? 'is-neg' : 'is-pos'">
+          {{ C.ledgerBudgetBoardNet.replace("{amt}", (totals.net < 0 ? "-" : "+") + fmtMoney(Math.abs(totals.net))) }}
+          <template v-if="ctaAmount"> · {{ C.ledgerBudgetBoardNetFore.replace("{amt}", "+" + fmtMoney(ctaAmount)) }}</template>
+        </p>
+        <button v-if="ctaAmount" class="secondary-button ledger-board-cta" @click="makeSavingsGoal">
+          {{ C.ledgerBudgetBoardGoalCta.replace("{amt}", fmtMoney(ctaAmount)) }}
+        </button>
+        <p class="ledger-tip">{{ C.ledgerBoardScope }}</p>
+      </section>
 
       <p v-if="st.budgetsLoadError" role="alert" class="storage-warning">
         {{ st.budgetsLoadError }}

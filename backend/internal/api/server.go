@@ -160,6 +160,15 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/workspaces/{wid}/ledger/categories/{cid}", s.withAuth(s.withWorkspace(s.renameLedgerCategory)))
 	s.mux.HandleFunc("DELETE /api/workspaces/{wid}/ledger/categories/{cid}", s.withAuth(s.withWorkspace(s.deleteLedgerCategory)))
 
+	// 今日灵感：Markdown 速记。成员级（与账目同一边界）；标签不建字段，
+	// 服务端只存 body，#标签 解析在前端。
+	s.mux.HandleFunc("GET /api/workspaces/{wid}/inspiration", s.withAuth(s.withWorkspace(s.listInspiration)))
+	s.mux.HandleFunc("POST /api/workspaces/{wid}/inspiration", s.withAuth(s.withWorkspace(s.createInspiration)))
+	s.mux.HandleFunc("PATCH /api/workspaces/{wid}/inspiration/{nid}", s.withAuth(s.withWorkspace(s.updateInspiration)))
+	s.mux.HandleFunc("POST /api/workspaces/{wid}/inspiration/{nid}", s.withAuth(s.withWorkspace(s.updateInspiration)))
+	s.mux.HandleFunc("POST /api/workspaces/{wid}/inspiration/delete", s.withAuth(s.withWorkspace(s.deleteInspiration)))
+	s.mux.HandleFunc("POST /api/workspaces/{wid}/inspiration/restore", s.withAuth(s.withWorkspace(s.restoreInspiration)))
+
 	// 助手配置：成员可看掩码，只有 owner 能改、能取明文凭据。
 	s.mux.HandleFunc("GET /api/workspaces/{wid}/assistant", s.withAuth(s.withWorkspace(s.getAssistantConfig)))
 	s.mux.HandleFunc("PUT /api/workspaces/{wid}/assistant", s.withAuth(s.withWorkspaceOwner(s.putAssistantConfig)))

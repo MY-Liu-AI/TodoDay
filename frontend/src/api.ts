@@ -167,6 +167,16 @@ export interface WireCategories {
   categories: WireCategory[];
 }
 
+/* 今日灵感：一条 Markdown 速记。body 是唯一内容字段；标签不建字段——
+ * 唯一数据源是正文里的 #标签，前端解析（lib/markdown.js）。 */
+export interface WireNote {
+  id: number;
+  body: string;
+  version: number;
+  createdAt: string; // 固定宽度 UTC 串
+  updatedAt: string;
+}
+
 export async function api<T = any>(
   path: string,
   opts: { method?: string; body?: unknown; timeoutMs?: number } = {},

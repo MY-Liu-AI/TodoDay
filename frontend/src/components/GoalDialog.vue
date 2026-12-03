@@ -11,7 +11,12 @@ import { C } from "../copy";
 import type { GoalInput } from "../store";
 import Icon from "./Icon.vue";
 
-const props = defineProps<{ goal: { title: string; goalText: string; acceptance: string; failureCost: string; group: string } | null }>();
+const props = defineProps<{
+  goal: { title: string; goalText: string; acceptance: string; failureCost: string; group: string } | null;
+  /* 新建时的预填（记账本预算盘「立成存钱目标」带进来的标题/目标描述）：
+   * 只当 goal = null 时生效；弹框每次打开都重新挂载，setup 期初始化即可。 */
+  prefill?: { title?: string; goalText?: string } | null;
+}>();
 const emit = defineEmits<{
   save: [input: GoalInput];
   close: [];
@@ -19,8 +24,8 @@ const emit = defineEmits<{
 
 const isCreate = computed(() => !props.goal);
 const refEl = ref<HTMLDialogElement | null>(null);
-const title = ref(props.goal?.title || "");
-const goalText = ref(props.goal?.goalText || "");
+const title = ref(props.goal?.title || props.prefill?.title || "");
+const goalText = ref(props.goal?.goalText || props.prefill?.goalText || "");
 const acceptance = ref(props.goal?.acceptance || "");
 const failureCost = ref(props.goal?.failureCost || "");
 const step = ref(0);
