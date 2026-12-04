@@ -1263,21 +1263,29 @@ button:disabled {
   color: inherit;
 }
 /* ── 番茄专注 ─────────────────────────────────────────────────────────── */
+/* 番茄专注：列表是主角（左宽列，整列高度），计时器与读数收进右窄列
+   并整体 sticky——长列表滚动时计时器常驻可见。 */
 .focus-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
-  gap: 40px;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  gap: 28px;
   margin-top: 32px;
 }
 .focus-layout > section {
   min-width: 0;
 }
+.focus-side {
+  position: sticky;
+  top: 24px;
+  align-self: start;
+}
 .focus-timer {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 16px;
-  padding: 32px 16px;
+  gap: 12px;
+  padding: 22px 16px 18px;
+  margin-bottom: 16px; /* 与下方读数小卡留出间隙 */
   border: 1px solid var(--line);
   border-radius: var(--r-lg);
   background: var(--panel);
@@ -1312,17 +1320,17 @@ button:disabled {
 .focus-clock {
   position: absolute;
   font-family: var(--mono);
-  font-size: 44px;
+  font-size: 36px;
   font-weight: 500;
   letter-spacing: -0.04em;
   font-variant-numeric: tabular-nums;
   color: var(--ink);
-  transform: translateY(-10px);
+  transform: translateY(-8px);
 }
 .focus-task-name {
   position: absolute;
-  top: calc(50% + 24px);
-  max-width: 150px;
+  top: calc(50% + 20px);
+  max-width: 170px;
   text-align: center;
   font-size: 12px;
   color: var(--muted);
@@ -1354,7 +1362,8 @@ button:disabled {
   margin: 0;
 }
 .focus-picker {
-  margin-top: 24px;
+  /* 布局对调后列表与计时器分列两栏，顶边对齐（旧 margin-top:24px 是
+     列表还在计时器下方时的遗留，已移除）。 */
   /* 与 .focus-timer 同款的卡片容器：标题 + 列表收拢成一个整体，
      不再是一块悬空的标题加一列裸行。 */
   padding: 18px 20px 20px;
@@ -1554,8 +1563,20 @@ button.focus-task-expand {
 .focus-task.is-picked .focus-task-state {
   color: var(--accent);
 }
+/* 窄列里四格读数 2×2 排布：覆盖 kit .stats 的「1px 缝隙露底色」分隔
+   技巧（gap 放大后底色会露成灰带），改为每格独立小卡。 */
 .focus-stats {
-  margin-bottom: 24px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 20px;
+  background: none;
+  border: 0;
+}
+.focus-stats > div {
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  padding: 10px 12px;
 }
 .focus-stats .n {
   font-size: 15px;
@@ -1924,6 +1945,9 @@ button.focus-task-expand {
   .focus-layout {
     grid-template-columns: 1fr;
     gap: 24px;
+  }
+  .focus-side {
+    position: static;
   }
   .focus-clock {
     font-size: 36px;
@@ -4014,6 +4038,244 @@ button.focus-task-expand {
 .insp-view {
   min-width: 0;
 }
+/* MdEditor（编辑即预览，块模型）：文档永远是渲染态，点哪段改哪段。
+   渲染块悬停出细框示意可点；激活块变 textarea（无边框、自动长高），
+   视觉上仍是「同一张纸」。 */
+.mdlive {
+  min-width: 0;
+}
+.mdlive .insp-mdbar.is-idle button {
+  opacity: 0.45;
+}
+.mde-hint,
+.mdlive-hint {
+  margin-left: auto;
+  font-size: 11.5px;
+  color: var(--faint);
+}
+.mdlive-empty {
+  border: 1px dashed var(--line);
+  border-radius: var(--r-sm);
+  padding: 22px 16px;
+  color: var(--faint);
+  font-size: 13.5px;
+  cursor: text;
+  text-align: center;
+}
+.mdlive-empty:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.mdlive-block {
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
+  padding: 7px 12px;
+  margin: 0 -12px 2px;
+  cursor: text;
+  transition: border-color 0.16s var(--ease);
+}
+.mdlive-block:hover {
+  border-color: var(--line);
+}
+.mdlive-block.is-active {
+  border-color: var(--accent);
+  background: var(--panel);
+  cursor: default;
+  padding: 7px 12px;
+}
+.mdlive-ta {
+  width: 100%;
+  border: 0;
+  outline: 0;
+  resize: none;
+  background: transparent;
+  font-family: var(--sans);
+  font-size: 14px;
+  line-height: 1.75;
+  color: var(--ink);
+  padding: 0;
+  overflow: hidden;
+}
+.mdlive-add {
+  border: 1px dashed var(--line);
+  background: none;
+  color: var(--faint);
+  font-size: 12.5px;
+  border-radius: var(--r-sm);
+  padding: 6px 14px;
+  margin-top: 6px;
+  cursor: pointer;
+}
+.mdlive-add:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+/* 番茄页任务行详情面板：与标题列对齐缩进，正文渲染比正文页小半号。 */
+.focus-task-detail {
+  flex-basis: 100%;
+  padding: 4px 12px 10px 30px;
+}
+.focus-task-detail-body {
+  font-size: 13px;
+  color: var(--muted);
+}
+.focus-task-detail .focus-quad-reason {
+  margin-top: 6px;
+}
+/* 番茄页任务行的「记一下」：与悬停浮现的移动键同一语法，静态隐藏、
+   行悬停浮现；触屏（无 hover）常显。 */
+.focus-task-jot {
+  border: 0;
+  background: none;
+  color: var(--faint);
+  font-size: 12px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  opacity: 0;
+  transition: opacity 0.16s var(--ease);
+  flex: none;
+  cursor: pointer;
+}
+.focus-task:hover .focus-task-jot,
+.focus-task-jot:focus-visible {
+  opacity: 1;
+}
+.focus-task-jot:hover {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+@media (hover: none) {
+  .focus-task-jot {
+    opacity: 1;
+  }
+}
+/* 任务编辑页（整页）：顶栏（返回/标题/删除/保存）+ 大标题输入 + 元信息行
+   + Markdown 大编辑器。与目标详情页同一「页头自带返回」语法。 */
+/* 任务编辑页（整页覆盖层）：盖住工作区但**不卸载底层页面**（目标详情等
+   内部状态返回时原样保留）。main.planner-workspace 需 position:relative。 */
+.planner-workspace {
+  position: relative;
+}
+.taskedit {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  background: var(--bg);
+  overflow-y: auto;
+  padding: 28px clamp(20px, 5vw, 64px) 120px;
+}
+.taskedit-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 18px;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 12px;
+}
+/* 返回是导航不是动作：无边框文字钮，悬停才上色，箭头微移提示方向 */
+.taskedit-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-size: 13px;
+  padding: 6px 10px 6px 2px;
+  border-radius: var(--r-sm);
+  transition:
+    color 0.16s var(--ease),
+    background 0.16s var(--ease);
+}
+.taskedit-back svg {
+  transform: rotate(180deg);
+  transition: transform 0.16s var(--ease);
+}
+.taskedit-back:hover {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+.taskedit-back:hover svg {
+  transform: rotate(180deg) translateX(2px);
+}
+.taskedit-title {
+  font-size: 15px;
+  font-weight: 600;
+}
+.taskedit-spacer {
+  flex: 1;
+}
+/* 删除是破坏性操作：静态弱化成浅灰文字钮，不与「保存更改」争视觉，
+   悬停才显红给出确认信号 */
+.taskedit-del {
+  border: 0;
+  background: none;
+  color: var(--faint);
+  font-size: 12.5px;
+  padding: 6px 10px;
+  border-radius: var(--r-sm);
+  transition:
+    color 0.16s var(--ease),
+    background 0.16s var(--ease);
+}
+.taskedit-del:hover {
+  color: var(--neg);
+  background: #fbf1ef;
+}
+:root[data-theme="dark"] .taskedit-del:hover {
+  background: rgb(167 70 54 / 0.18);
+}
+.taskedit-name {
+  width: 100%;
+  border: 0;
+  outline: 0;
+  background: none;
+  font-size: 22px;
+  font-weight: 600;
+  color: var(--ink);
+  padding: 4px 2px 10px;
+  border-bottom: 1px solid var(--line-soft);
+  margin-bottom: 12px;
+}
+.taskedit-name:focus {
+  border-bottom-color: var(--accent);
+}
+.taskedit-meta {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.taskedit-meta label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.taskedit-meta input,
+.taskedit-meta select {
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  padding: 6px 10px;
+  background: var(--panel);
+  color: var(--ink);
+  font-size: 13px;
+}
+.taskedit-meta input:focus,
+.taskedit-meta select:focus {
+  border-color: var(--accent);
+  outline: none;
+}
+.taskedit-hint {
+  margin-left: auto;
+  font-size: 11.5px;
+  color: var(--faint);
+}
+.taskedit .mdlive {
+  margin-top: 4px;
+}
 .insp-hint {
   font-size: 11.5px;
   color: var(--faint);
@@ -4195,6 +4457,12 @@ button.focus-task-expand {
   accent-color: var(--accent);
   flex: none;
   transform: translateY(1.5px);
+  /* 渲染区可能落在 .form-field 内（TaskDialog）：重置表单控件样式，
+     否则 width:100%/min-height:42px 会把 checkbox 撑成巨框。 */
+  width: auto;
+  min-height: 0;
+  border: none;
+  padding: 0;
 }
 .insp-md blockquote {
   border-left: 3px solid var(--line);

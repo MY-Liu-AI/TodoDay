@@ -14,6 +14,8 @@
 
 另有今日灵感（2026-12-03）：侧栏「今日灵感」（统计与记账本之间）——记录页只有一个 Markdown 编辑器（工具栏 + 大输入框 + 标签选择行 + 实时预览，Ctrl+Enter 保存），汇总页按标签归组 + 统计 + 搜索，点条目载入编辑器、行尾删除走全局 toast 撤销。数据在 `inspiration_notes` 表（migration 0018，body ≤4000 字、client_id 幂等、version 乐观并发、软删 + 恢复），成员级 API 与账目同一边界。**标签不建表、不建字段**：唯一数据源是正文 `#xx`（# 后无空格；带空格是标题），前端 `lib/markdown.js` 解析并渲染（GFM 常用子集，全部文本转义），点选胶囊即写入/移除正文，与手写完全等价。保持简约：无灵感→任务转化、无 FTS5、无分页（limit 500 兜底）。详见 FULLSTACK.md 与 DELIVERY.md。
 
+另有任务 Markdown 正文（2026-12-04，migration 0019）：任务 = 标题 + 正文 `body`（≤4000 字，与标题同一乐观并发，409 回执含最新 body）。`components/MdEditor.vue` 是可复用 Markdown 编辑器，**编辑即预览（块模型）**：splitBlocks 切块（与 renderMd 同边界、join 幂等），文档永远是渲染态、点块就地编辑（失焦/Ctrl+Enter 提交、Esc 取消），任务 checkbox 渲染态可勾（taskHook 回写源码）；不用 contenteditable（中文 IME 下重渲染丢字）。**创建走 TaskDialog 弹框（快：三字段），编辑走 TaskEditView 整页（覆盖层，不卸载底层页面，返回时目标详情状态保留）**——清单/日历/目标页里程碑任务「编辑」按钮（store 信号 requestTaskEdit）全部进编辑页。踩坑：渲染区嵌进 `.form-field` 时 `.insp-md .taskcb` 需重置表单控件样式；工具栏按钮要 `@mousedown.prevent` 防失焦提交。详见 DELIVERY.md。
+
 ## 下游 agent 必须遵守
 
 - 用户要求完整应用、账号、多设备持久化或全栈能力时，按 FULLSTACK.md 补齐数据库、身份与服务端授权、API、持久化及故障处理；涉及上传时补齐对象存储。只改视觉时不要擅自创建外部资源。

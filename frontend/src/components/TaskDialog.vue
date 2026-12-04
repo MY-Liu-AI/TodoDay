@@ -1,5 +1,7 @@
 <script setup lang="ts">
-/* 可键盘操作的原生 dialog 表单。空标题错误不会关闭弹窗。 */
+/* 可键盘操作的原生 dialog 表单。空标题错误不会关闭弹窗。
+   只承担「新建」（快：标题/日期/优先级）；编辑既有任务走整页
+   TaskEditView（深：Markdown 正文大编辑器，可返回）。 */
 import { onMounted, onUnmounted, ref } from "vue";
 import type { Item } from "../store";
 import { dateValue } from "../lib/model.js";

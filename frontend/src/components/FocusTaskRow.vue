@@ -1,13 +1,15 @@
 <script setup lang="ts">
-/* 番茄专注页的任务行：勾选完成 + 象限色标 + 点击任务展开 AI 归类理由
-   + 选择专注 + 上下移动。象限只读展示：色标用颜色区分类别，不可改选；
-   有理由的任务点击标题区展开，原因显示在行下方。 */
+/* 番茄专注页的任务行：勾选完成 + 象限色标 + 点击任务展开详情（渲染后的
+   Markdown 正文 + AI 归类理由，平时折叠）+ 选择专注 + 记一下 + 上下移动。
+   象限只读展示：色标用颜色区分类别，不可改选；有正文或理由的任务点击
+   标题区展开，详情显示在行下方。 */
 import { computed, ref } from "vue";
 import { C } from "../copy";
 import { TODAY, midnight } from "../lib/todo.js";
 import { groupColor } from "../lib/palette.js";
 import { sound, haptic } from "../lib/fx";
-import { toggleTask, goalOfTask } from "../store";
+import { renderMd } from "../lib/markdown.js";
+import { toggleTask, goalOfTask, requestTaskEdit } from "../store";
 import type { Item } from "../store";
 import { fs, pick } from "../focus";
 import type { QuadInfo } from "../quadrant";
@@ -28,6 +30,10 @@ const QUADS = [
   { q: "NN", label: C.quadrantNN },
 ];
 const hasReason = computed(() => !!props.quad?.reason);
+/* 详情 = 渲染后的 Markdown 正文（renderMd escape-first，与记一下页同一渲染器）。 */
+const hasBody = computed(() => !!props.i.b?.trim());
+const detailHtml = computed(() => (hasBody.value ? renderMd(props.i.b) : ""));
+const expandable = computed(() => hasReason.value || hasBody.value);
 const quadTitle = computed(() => QUADS.find((x) => x.q === props.quad?.quadrant)?.label ?? "");
 /* 圆点双 duty：有象限时按象限变色（四象限语义色），否则沿用分组分类色。 */
 const QUAD_COLORS: Record<string, string> = {
@@ -43,7 +49,7 @@ const dotStyle = computed(() => {
 const open = ref(false);
 
 function onExpand() {
-  if (!hasReason.value) return;
+  if (!expandable.value) return;
   open.value = !open.value;
   sound.tick();
 }
@@ -88,22 +94,20 @@ function onMove(dir: -1 | 1) {
     >
       <Icon name="check" :size="14" />
     </button>
-    <!-- 标题区：有 AI 理由时可点击展开/收起，原因在行下方展开显示。
-         行首圆点有象限时按象限变色（title 提示象限全称），否则仍是分组色。 -->
+    <!-- 标题区：有正文或 AI 理由时可点击展开/收起，详情在行下方展开。 -->
     <component
-      :is="hasReason ? 'button' : 'div'"
+      :is="expandable ? 'button' : 'div'"
       class="focus-task-expand"
-      :aria-expanded="hasReason ? open : undefined"
+      :aria-expanded="expandable ? open : undefined"
       @click="onExpand"
     >
-      <span class="event-dot" :style="dotStyle" :title="quad ? quadTitle : ''" />
+      <span class="event-dot" :style="dotStyle" :title="quad ? quadTitle : i.g" />
       <span class="focus-task-title">{{ i.t }}</span>
       <span v-if="goalOfTask(i.id)" class="goal-badge" :title="goalOfTask(i.id)!.title">
         <Icon name="target" :size="10" />
         <span class="goal-badge-label">{{ goalOfTask(i.id)!.title }}</span>
       </span>
       <span v-if="isOverdue(i)" class="focus-task-late">{{ C.overdue }} · {{ fmtPlan(i.due!) }}</span>
-      <span class="task-group-label">{{ i.g }}</span>
     </component>
     <button
       class="focus-task-pick"
@@ -116,6 +120,11 @@ function onMove(dir: -1 | 1) {
         <template v-if="fs.task?.id === i.id">{{ busy() ? C.focusPicked : C.focusChange }}</template>
         <template v-else>{{ C.focusPick }}</template>
       </span>
+    </button>
+    <!-- 记一下：跳进任务编辑页补两笔（覆盖层，返回后计时器状态不受影响）。
+         与目标页里程碑任务行同一入口（store 信号 requestTaskEdit）。 -->
+    <button class="focus-task-jot" :aria-label="C.taskEditTitle + ' ' + i.t" @click.stop="requestTaskEdit(i.id)">
+      {{ C.taskEditTitle }}
     </button>
     <!-- 上下移动键：与「我的目标」卡片同款——悬停浮现的圆形小键。 -->
     <span v-if="canUp || canDown" class="focus-task-move">
@@ -138,9 +147,13 @@ function onMove(dir: -1 | 1) {
         <Icon name="arrow" :size="12" class="rot-down" />
       </button>
     </span>
-    <p v-if="open && hasReason" class="focus-quad-reason">
-      <span class="focus-quad-reason-tag" :data-q="quad!.quadrant">{{ quadTitle }}</span>
-      {{ quad!.reason }}
-    </p>
+    <!-- 详情面板：渲染后的 Markdown 正文（平时折叠）+ AI 归类理由。 -->
+    <div v-if="open && expandable" class="focus-task-detail">
+      <div v-if="hasBody" class="insp-md focus-task-detail-body" v-html="detailHtml" />
+      <p v-if="hasReason" class="focus-quad-reason">
+        <span class="focus-quad-reason-tag" :data-q="quad!.quadrant">{{ quadTitle }}</span>
+        {{ quad!.reason }}
+      </p>
+    </div>
   </div>
 </template>

@@ -16,6 +16,7 @@ export interface Item {
   p: number;
   due: number; // 本地午夜色时间戳；0 = 未排期
   g: string;
+  b: string; // Markdown 正文（描述），"" = 无
   done: boolean;
   at: number;
   version: number;
@@ -28,6 +29,7 @@ export function toItem(w: WireTask): Item {
     p: w.p,
     due: w.due ? +new Date(w.due + "T00:00:00") : 0,
     g: w.g,
+    b: w.b || "",
     done: w.done,
     at: w.at || 0,
     version: w.version,
@@ -191,6 +193,9 @@ export const st = reactive({
   goalsOpenSeq: 0,
   // GoalsView 详情视图激活中：App 据此隐藏页头，详情页自带返回入口。
   goalsViewing: false,
+  // 目标页请求编辑某条任务（打开 TaskDialog）的信号。
+  taskEditId: "",
+  taskEditSeq: 0,
   /* 跨视图跳转信号（page 是 App 的局部状态，子组件改不了，走 store 信号）：
    * 记账本「立成存钱目标」→ goals 页并预填新建对话框。App 监听 seq 切页。 */
   pageReqSeq: 0,
@@ -379,6 +384,7 @@ export async function addTask(input: { t: string; p: number; due: number; g: str
     p: input.p,
     due: input.due,
     g: input.g,
+    b: "",
     done: false,
     at: 0,
     version: 0,
@@ -415,6 +421,7 @@ export async function saveTask(draft: Item) {
           p: draft.p,
           due: draft.due ? dateValue(draft.due) : "",
           g: draft.g,
+          b: draft.b || "",
           clientId,
         },
       });
@@ -443,6 +450,7 @@ export async function saveTask(draft: Item) {
         p: draft.p,
         due: draft.due ? dateValue(draft.due) : "",
         g: draft.g,
+        b: draft.b || "",
         version: draft.version,
       },
     });
@@ -461,7 +469,7 @@ export async function saveTask(draft: Item) {
 
 const snapshots = new Map<string, Item>();
 function prevSnapshot(id: string): Item {
-  return snapshots.get(id) || { id, t: "", p: 3, due: 0, g: C.personal, done: false, at: 0, version: 0 };
+  return snapshots.get(id) || { id, t: "", p: 3, due: 0, g: C.personal, b: "", done: false, at: 0, version: 0 };
 }
 export function rememberSnapshot(item: Item) {
   snapshots.set(item.id, { ...item });
@@ -1375,6 +1383,13 @@ export function requestSettings(which: "bot" | "llm" | "mail") {
 export function requestOpenGoal(id: number) {
   st.goalsOpenId = id;
   st.goalsOpenSeq += 1;
+}
+
+/* 目标页里程碑任务行点「编辑」：App 打开 TaskDialog（MD 编辑器）。
+   与 requestOpenGoal 同一套信号模式——page/editing 是 App 的局部状态。 */
+export function requestTaskEdit(taskId: string) {
+  st.taskEditId = taskId;
+  st.taskEditSeq += 1;
 }
 
 /* ── 记账本 ───────────────────────────────────────────────────────────── */

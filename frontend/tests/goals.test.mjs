@@ -56,7 +56,8 @@ test("goal detail is a separate view; header hidden while viewing", () => {
   assert.match(view, /@click="back"/);
   assert.match(view, /st\.goalsViewing = !!g/);
   assert.match(store, /goalsViewing: false/);
-  assert.match(app, /v-if="page !== 'goals' \|\| !st\.goalsViewing" class="workspace-header"/);
+  // 页头隐藏条件：目标详情 或 任务编辑页（taskEditor）激活时
+  assert.match(app, /v-if="\(page !== 'goals' \|\| !st\.goalsViewing\) && !taskEditor" class="workspace-header"/);
   assert.doesNotMatch(view, /scrollIntoView|panelRef|goalDetail/);
 });
 

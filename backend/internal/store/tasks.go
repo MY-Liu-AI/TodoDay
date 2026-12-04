@@ -20,6 +20,7 @@ type Task struct {
 	P        int    `json:"p"`
 	Due      string `json:"due"` // "YYYY-MM-DD" or ""
 	G        string `json:"g"`
+	B        string `json:"b"` // Markdown 正文（描述），"" = 无
 	Done     bool   `json:"done"`
 	At       int64  `json:"at"` // completion time, Unix ms; 0 when not done
 	Version  int64  `json:"version"`
@@ -32,6 +33,7 @@ type TaskInput struct {
 	Priority int
 	Due      string // "" means no date
 	Group    string
+	Body     string // Markdown 正文，可为空
 	Done     bool
 	At       time.Time // completion time for Done tasks (import)
 }
@@ -71,6 +73,7 @@ type scanTask struct {
 	priority  int
 	due       sql.NullString
 	groupName string
+	body      string
 	completed sql.NullString
 	position  int64
 	version   int64
@@ -78,11 +81,11 @@ type scanTask struct {
 
 const taskCols = `t.id, t.title, t.priority, t.due_date,
 	COALESCE((SELECT g.name FROM task_groups g WHERE g.id = t.group_id), ''),
-	t.completed_at, t.position, t.version`
+	t.body, t.completed_at, t.position, t.version`
 
 func scanOneTask(row interface{ Scan(...any) error }) (*scanTask, error) {
 	var st scanTask
-	err := row.Scan(&st.id, &st.title, &st.priority, &st.due, &st.groupName, &st.completed, &st.position, &st.version)
+	err := row.Scan(&st.id, &st.title, &st.priority, &st.due, &st.groupName, &st.body, &st.completed, &st.position, &st.version)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -98,6 +101,7 @@ func (st *scanTask) toTask() *Task {
 		T:        st.title,
 		P:        st.priority,
 		G:        st.groupName,
+		B:        st.body,
 		Position: st.position,
 		Version:  st.version,
 	}
@@ -236,9 +240,9 @@ func (s *Store) CreateTask(ctx context.Context, wsID, userID int64, in TaskInput
 			clientArg = clientID
 		}
 		_, err = tx.ExecContext(ctx,
-			`INSERT INTO tasks (id, workspace_id, created_by, group_id, title, priority, due_date, position, completed_at, client_id, version, created_at, updated_at)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
-			id, wsID, userID, groupID, in.Title, in.Priority, due, pos, completed, clientArg, formatTime(now), formatTime(now))
+			`INSERT INTO tasks (id, workspace_id, created_by, group_id, title, body, priority, due_date, position, completed_at, client_id, version, created_at, updated_at)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
+			id, wsID, userID, groupID, in.Title, in.Body, in.Priority, due, pos, completed, clientArg, formatTime(now), formatTime(now))
 		if err != nil {
 			if isUniqueViolation(err) && clientID != "" {
 				// Idempotent replay: return the existing task.
@@ -298,9 +302,9 @@ func (s *Store) UpdateTask(ctx context.Context, wsID, userID int64, id string, i
 			due = in.Due
 		}
 		res, err := tx.ExecContext(ctx,
-			`UPDATE tasks SET title = ?, priority = ?, due_date = ?, group_id = ?, version = version + 1, updated_at = ?
+			`UPDATE tasks SET title = ?, body = ?, priority = ?, due_date = ?, group_id = ?, version = version + 1, updated_at = ?
 			 WHERE id = ? AND workspace_id = ? AND deleted_at IS NULL AND version = ?`,
-			in.Title, in.Priority, due, groupID, formatTime(now), id, wsID, version)
+			in.Title, in.Body, in.Priority, due, groupID, formatTime(now), id, wsID, version)
 		if err != nil {
 			return err
 		}

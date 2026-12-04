@@ -47,8 +47,10 @@ function inline(s, opts) {
   return out.replace(PH_RE, (m, i) => stash[+i]);
 }
 
-/* 嵌套列表：按缩进宽度开闭 <ul>/<ol>；任务项渲染为只读 checkbox（预览用）。 */
-function buildList(items, opts) {
+/* 嵌套列表：按缩进宽度开闭 <ul>/<ol>；任务项渲染 checkbox——默认只读
+   （预览用）；opts.taskHook 时可交互并带 data-n（块内任务序号），勾选
+   回写源码由调用方（MdEditor 块模型）完成。 */
+function buildList(items, opts, counter) {
   let html = "";
   const stack = [];
   const open = (it) => {
@@ -68,7 +70,12 @@ function buildList(items, opts) {
     const task = it.text.match(/^\[([ xX])\]\s+(.*)/);
     if (task) {
       const done = task[1] !== " ";
-      html += `<li class="task${done ? " done" : ""}"><label><input type="checkbox" class="taskcb" disabled ${done ? "checked" : ""}><span>${inline(task[2], opts)}</span></label></li>`;
+      const idx = counter ? counter.n++ : 0;
+      const cb =
+        opts && opts.taskHook
+          ? `<input type="checkbox" class="taskcb" data-n="${idx}"${done ? " checked" : ""}>`
+          : `<input type="checkbox" class="taskcb" disabled${done ? " checked" : ""}>`;
+      html += `<li class="task${done ? " done" : ""}"><label>${cb}<span>${inline(task[2], opts)}</span></label></li>`;
     } else {
       html += "<li>" + inline(it.text, opts) + "</li>";
     }
@@ -83,6 +90,7 @@ export function renderMd(src, opts) {
   const lines = String(src).split("\n");
   let html = "",
     i = 0;
+  const taskCounter = { n: 0 };
   const isTableSep = (s) => /^\s*\|?[\s:|-]+\|?\s*$/.test(s) && s.indexOf("-") !== -1;
   while (i < lines.length) {
     const t = lines[i].trimEnd();
@@ -161,7 +169,7 @@ export function renderMd(src, opts) {
         items.push({ indent: mm[1].replace(/\t/g, "  ").length, ordered: /^\d/.test(mm[2]), text: mm[3] });
         i++;
       }
-      html += buildList(items, opts);
+      html += buildList(items, opts, taskCounter);
       continue;
     }
     // 段落：吃到空行或下一个块级元素为止
@@ -177,6 +185,62 @@ export function renderMd(src, opts) {
     html += "<p>" + buf.map((x) => inline(x, opts)).join("<br>") + "</p>";
   }
   return html;
+}
+
+/* 块切分：把源码切成块（代码块/标题/分割线/引用组/表格/列表组/段落），
+   边界规则与 renderMd 完全一致——编辑即预览的块模型用它就地编辑。
+   重构约定：blocks.join("\n\n") 后再次切分得到同样的块（幂等）。 */
+export function splitBlocks(src) {
+  const lines = String(src).split("\n");
+  const blocks = [];
+  let i = 0;
+  const isTableSep = (s) => /^\s*\|?[\s:|-]+\|?\s*$/.test(s) && s.indexOf("-") !== -1;
+  while (i < lines.length) {
+    const t = lines[i].trimEnd();
+    if (!t.trim()) {
+      i++;
+      continue;
+    }
+    const start = i;
+    if (/^```/.test(t.trim())) {
+      i++;
+      while (i < lines.length && !/^```/.test(lines[i].trim())) i++;
+      i++; // 收尾 ```（或未闭合到文末）
+      blocks.push(lines.slice(start, Math.min(i, lines.length)).join("\n"));
+      continue;
+    }
+    if (/^(#{1,4})\s+/.test(t) || /^\s*(-{3,}|\*{3,}|_{3,})\s*$/.test(t)) {
+      blocks.push(t);
+      i++;
+      continue;
+    }
+    if (/^>\s?/.test(t)) {
+      while (i < lines.length && /^>\s?/.test(lines[i].trimEnd())) i++;
+      blocks.push(lines.slice(start, i).join("\n"));
+      continue;
+    }
+    if (t.indexOf("|") !== -1 && i + 1 < lines.length && isTableSep(lines[i + 1])) {
+      i += 2;
+      while (i < lines.length && lines[i].trim() && lines[i].indexOf("|") !== -1) i++;
+      blocks.push(lines.slice(start, i).join("\n"));
+      continue;
+    }
+    if (/^(\s*)([-*+]|\d+[.)])\s+/.test(t)) {
+      while (i < lines.length && /^(\s*)([-*+]|\d+[.)])\s+/.test(lines[i].trimEnd())) i++;
+      blocks.push(lines.slice(start, i).join("\n"));
+      continue;
+    }
+    // 段落：与 renderMd 同一条延续规则
+    i++;
+    while (i < lines.length) {
+      const nt = lines[i].trimEnd();
+      if (!nt.trim() || /^(#{1,4}\s|```|>\s?|\s*[-*+]\s|\s*\d+[.)]\s)/.test(nt) || /^\s*(-{3,}|\*{3,}|_{3,})\s*$/.test(nt)) break;
+      if (nt.indexOf("|") !== -1 && i + 1 < lines.length && isTableSep(lines[i + 1])) break;
+      i++;
+    }
+    blocks.push(lines.slice(start, i).join("\n"));
+  }
+  return blocks;
 }
 
 /* 汇总列表用的纯文本摘要（剥掉 Markdown 记号与 #标签——行已按标签归组，

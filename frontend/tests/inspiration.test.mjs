@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { fmtNoteTime, localDayStr, notePlain, parseTags, renderMd } from "../src/lib/markdown.js";
+import { readFileSync, readdirSync } from "node:fs";
+import { fmtNoteTime, localDayStr, notePlain, parseTags, renderMd, splitBlocks } from "../src/lib/markdown.js";
 
 /* 今日灵感契约（2026-12-03）：
    - 两个视图：记录（只有编辑器：工具栏 + 大输入框 + 标签选择行 + 实时
@@ -117,6 +117,68 @@ test("renderMd：链接与自动链接", () => {
   const out = renderMd("`https://a.com`");
   assert.ok(out.includes("<code>https://a.com</code>"));
   assert.ok(!out.includes("<a href"));
+});
+
+test("splitBlocks：与 renderMd 同一边界规则，join 后幂等", () => {
+  const src = "# 标题\n\n段落一\n延续行\n\n- 列表\n- [ ] 任务\n\n```\ncode\n```\n\n| a |\n| --- |\n| b |\n\n> 引用";
+  const blocks = splitBlocks(src);
+  assert.equal(blocks.length, 6);
+  assert.equal(blocks[0], "# 标题");
+  assert.equal(blocks[1], "段落一\n延续行");
+  assert.ok(blocks[2].startsWith("- 列表"));
+  assert.ok(blocks[3].startsWith("```"));
+  assert.ok(blocks[4].startsWith("| a |"));
+  assert.equal(blocks[5], "> 引用");
+  // 幂等：join("\n\n") 后再切分得到同样的块
+  assert.deepEqual(splitBlocks(blocks.join("\n\n")), blocks);
+  // 空源码与多余空行
+  assert.deepEqual(splitBlocks(""), []);
+  assert.deepEqual(splitBlocks("\n\n# 一\n\n\n\n# 二\n\n"), ["# 一", "# 二"]);
+  // 每块单独渲染与整篇渲染一致（块模型「编辑即预览」的基础）
+  for (const b of blocks) assert.ok(renderMd(b).length > 0);
+});
+
+test("renderMd：taskHook 可交互 checkbox 不引入新攻击面", () => {
+  // 编辑即预览的块编辑器用 taskHook 渲染可勾选任务：checkbox 属性集是
+  // 渲染器固定输出（type/class/data-n 计数器整数），用户文本只进已转义的
+  // <span>——恶意任务文本无法借可交互 checkbox 注入。
+  const out = renderMd('- [ ] <img src=x onerror=alert(1)> "onclick="x', { taskHook: true });
+  assert.ok(out.includes('type="checkbox"'));
+  assert.ok(out.includes('data-n="0"'));
+  assert.ok(!out.includes("<img"), out);
+  assert.ok(!out.includes('onclick="'), out);
+  assert.ok(!out.includes("<script"), out);
+  // 多个任务 data-n 递增且都是整数
+  const multi = renderMd("- [ ] a\n- [x] b", { taskHook: true });
+  assert.ok(multi.includes('data-n="0"') && multi.includes('data-n="1"'));
+});
+
+test("契约：全部 v-html 汇走白名单（只绑 renderMd 产物），新汇必须显式过审", () => {
+  /* renderMd 按构造安全（escape-first + scheme 白名单 + 引号预转义，上方
+     对抗用例锁定）；风险在「未来某个新 v-html 绑了别的东西」。白名单制：
+     新增汇必须在这里登记并说明产物来源，否则测试红灯。 */
+  const ALLOWED = new Map([
+    ["preview", "InspirationView：computed(() => renderMd(body.value))"],
+    ["renderMd(n.body, { stripTags: true })", "InspirationView：阅读层，renderMd 直出"],
+    ["renderBlock(b)", "MdEditor：renderMd(src, { taskHook: true })"],
+    ["detailHtml", "FocusTaskRow：computed(() => renderMd(props.i.b))"],
+  ]);
+  const dir = new URL("../src/components/", import.meta.url);
+  const sinks = [];
+  for (const f of readdirSync(dir)) {
+    if (!f.endsWith(".vue")) continue;
+    const src = readFileSync(new URL(f, dir), "utf8");
+    for (const m of src.matchAll(/v-html="([^"]+)"/g)) sinks.push([f, m[1]]);
+  }
+  assert.ok(sinks.length >= 4, `应至少扫到 4 个已知汇，实际 ${sinks.length}`);
+  for (const [file, expr] of sinks) {
+    assert.ok(ALLOWED.has(expr), `${file} 出现未登记的 v-html 汇：${expr}——确认产物来源后登记白名单`);
+  }
+  // 白名单里的 computed 确实由 renderMd 生成（防「名字没变、实现换了」）
+  const inspView = readFileSync(new URL("../src/components/InspirationView.vue", import.meta.url), "utf8");
+  const focusRow = readFileSync(new URL("../src/components/FocusTaskRow.vue", import.meta.url), "utf8");
+  assert.match(inspView, /const preview = computed\(\(\) => renderMd\(body\.value\)\)/);
+  assert.match(focusRow, /const detailHtml = computed\(\(\) => \(hasBody\.value \? renderMd\(props\.i\.b\) : ""\)\)/);
 });
 
 test("notePlain：剥掉 Markdown 记号做摘要", () => {

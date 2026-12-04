@@ -24,6 +24,7 @@ export interface WireTask {
   p: number;
   due: string; // "YYYY-MM-DD" 或 ""
   g: string;
+  b: string; // Markdown 正文（描述），"" = 无
   done: boolean;
   at: number; // 完成时间 ms，未完成时为 0
   version: number;

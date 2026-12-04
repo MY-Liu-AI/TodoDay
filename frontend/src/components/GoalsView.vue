@@ -25,6 +25,7 @@ import {
   toggleGoalTask,
   reorderGoals,
   requestNewGoal,
+  requestTaskEdit,
   type GoalInput,
 } from "../store";
 import type { Item } from "../store";
@@ -392,7 +393,7 @@ function toggleTaskInGoal(t: WireGoalTask) {
 function openMsTaskDialog(m: WireGoalMilestone) {
   adding.value = {
     msId: m.id,
-    item: { id: "", t: "", due: 0, g: C.personal, p: 3, done: false, at: 0, version: 0 },
+    item: { id: "", t: "", due: 0, g: C.personal, p: 3, b: "", done: false, at: 0, version: 0 },
   };
 }
 
@@ -671,6 +672,9 @@ function ringOffset(g: WireGoal): number {
                 </span>
               </div>
               <div class="goal-task-actions">
+                <button class="text-button" :title="C.taskEditHint" @click="requestTaskEdit(t.taskId)">
+                  {{ C.taskEditTitle }}
+                </button>
                 <button class="text-button danger" @click="detachTaskFromGoal(goal.id, t.taskId)">
                   {{ C.goalDetach }}
                 </button>

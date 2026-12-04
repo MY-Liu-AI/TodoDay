@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>晚报 · 个人晚间新闻 Demo</title>
+<style>
+  /* 与 frontend/src/styles/planner.css 同一套设计变量（浅色默认） */
+  :root {
+    --bg: #f6f8f8; --panel: #fff; --raised: #f3f5f4;
+    --ink: #202622; --muted: #656d68; --faint: #737b76;
+    --line: #e3e7e4; --line-soft: #edf0ee;
+    --accent: oklch(0.49 0.085 185); --accent-ink: #fff; --accent-soft: #e4f2ef;
+    --neg: #a74636; --warn: #876322;
+    --r-sm: 8px; --r-md: 12px;
+    --sans: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+    --ease: cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: var(--sans); background: var(--bg); color: var(--ink); display: flex; min-height: 100vh; font-size: 14px; line-height: 1.6; }
+  button { font-family: inherit; cursor: pointer; }
+
+  .side { width: 216px; flex: none; background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; padding: 20px 12px; position: sticky; top: 0; height: 100vh; }
+  .brand { font-size: 17px; font-weight: 700; letter-spacing: .02em; padding: 6px 12px 22px; }
+  .brand em { color: var(--accent); font-style: normal; }
+  .nav { display: flex; flex-direction: column; gap: 2px; }
+  .nav button { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 0; background: none; border-radius: var(--r-sm); color: var(--muted); font-size: 14px; text-align: left; }
+  .nav button:hover { background: var(--raised); color: var(--ink); }
+  .nav button.is-active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  .side-foot { margin-top: auto; font-size: 11px; color: var(--faint); padding: 0 12px; line-height: 1.8; }
+
+  main { flex: 1; min-width: 0; padding: 28px clamp(20px, 5vw, 64px) 120px; max-width: 860px; }
+  .overline { font-size: 11px; letter-spacing: .18em; color: var(--faint); }
+  h1 { font-size: 24px; margin-top: 2px; }
+  .motto { font-size: 12.5px; color: var(--faint); margin: 2px 0 16px; }
+  .motto b { color: var(--muted); font-weight: 600; }
+
+  /* 期号条（与目标/记账本同一套 toolbar 分隔线语法） */
+  .paperbar { display: flex; align-items: center; gap: 10px; margin-top: 20px; margin-bottom: 16px; border-bottom: 1px solid var(--line); padding-bottom: 12px; flex-wrap: wrap; }
+  .day-title { font-size: 16px; font-weight: 600; min-width: 168px; text-align: center; }
+  .icon-btn { width: 32px; height: 32px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--panel); color: var(--muted); transition: all .16s var(--ease); }
+  .icon-btn:hover:not(:disabled) { color: var(--accent); border-color: var(--accent); }
+  .icon-btn:disabled { opacity: .4; cursor: not-allowed; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; font-size: 12px; border: 1px solid var(--line); color: var(--muted); background: var(--panel); }
+  .chip.accent { border-color: transparent; background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  .chip.warn { border-color: transparent; background: #f7efdd; color: var(--warn); font-weight: 600; }
+  .paperbar .spacer { flex: 1; }
+
+  .primary { background: var(--accent); color: var(--accent-ink); border: 0; border-radius: var(--r-sm); padding: 7px 14px; font-size: 13px; font-weight: 600; }
+  .primary:disabled { opacity: .5; cursor: wait; }
+  .ghost { background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: var(--r-sm); padding: 6px 12px; font-size: 12.5px; }
+  .ghost:hover { border-color: var(--accent); color: var(--accent); }
+
+  /* 报头信息条 */
+  .masthead { font-size: 12px; color: var(--faint); margin-bottom: 14px; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .masthead b { color: var(--muted); font-weight: 600; }
+
+  /* 头条 */
+  .headline { background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: var(--r-md); padding: 20px 22px 14px; margin-bottom: 16px; }
+  .headline .kicker { font-size: 11px; letter-spacing: .16em; color: var(--accent); font-weight: 700; margin-bottom: 6px; }
+  .headline h2 { font-size: 21px; line-height: 1.4; margin-bottom: 8px; }
+  .headline .lead { font-size: 14px; color: var(--muted); line-height: 1.8; }
+
+  /* 栏目 */
+  .sect { margin-bottom: 6px; }
+  .sect-title { font-size: 12px; letter-spacing: .16em; color: var(--faint); font-weight: 600; margin: 18px 0 8px; display: flex; align-items: center; gap: 10px; }
+  .sect-title::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+  .np-item { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-md); padding: 13px 18px 10px; margin-bottom: 10px; }
+  .np-item h3 { font-size: 15px; line-height: 1.5; margin-bottom: 4px; }
+  .np-item .lead { font-size: 13px; color: var(--muted); line-height: 1.75; }
+  .np-foot { display: flex; gap: 6px; align-items: center; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line-soft); flex-wrap: wrap; }
+  .src { border: 0; background: var(--raised); color: var(--muted); font-size: 11.5px; padding: 2px 9px; border-radius: 999px; }
+  .src:hover { background: var(--accent-soft); color: var(--accent); }
+  .src::before { content: "↳ "; color: var(--faint); }
+  .np-foot .fb { margin-left: auto; display: flex; gap: 4px; align-items: center; }
+  .fb button { border: 1px solid transparent; background: none; font-size: 12px; padding: 2px 8px; border-radius: 999px; color: var(--faint); }
+  .fb button:hover { background: var(--raised); color: var(--ink); }
+  .fb button.on-up { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  .fb button.on-down { background: #fbf1ef; color: var(--neg); font-weight: 600; }
+  .fb .fb-note { font-size: 11px; color: var(--neg); }
+
+  /* 数字版 */
+  .numbers { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 10px; }
+  .num-card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-md); padding: 12px 14px; }
+  .num-card .k { font-size: 11.5px; color: var(--faint); }
+  .num-card .v { font-size: 20px; font-weight: 700; font-family: var(--mono); margin: 2px 0; }
+  .num-card .s { font-size: 11px; color: var(--faint); }
+
+  /* 明日预告 */
+  .tmr { background: var(--panel); border: 1px dashed var(--line); border-radius: var(--r-md); padding: 12px 18px; }
+  .tmr .row { display: flex; gap: 8px; font-size: 13px; padding: 4px 0; align-items: baseline; }
+  .tmr .row::before { content: "○"; color: var(--accent); font-size: 11px; }
+
+  /* 编辑室 */
+  .newsroom { margin-top: 16px; font-size: 12.5px; color: var(--faint); }
+  .newsroom summary { cursor: pointer; padding: 6px 0; }
+  .newsroom summary:hover { color: var(--accent); }
+  .newsroom .skip { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-sm); padding: 8px 14px; margin-top: 6px; }
+  .newsroom .skip .row { padding: 3px 0; border-top: 1px solid var(--line-soft); display: flex; gap: 8px; }
+  .newsroom .skip .row:first-child { border-top: 0; }
+  .newsroom .skip .why { margin-left: auto; font-size: 11px; }
+
+  /* 失败期 */
+  .failed { background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--neg); border-radius: var(--r-md); padding: 18px 22px; margin-bottom: 14px; }
+  .failed h2 { font-size: 16px; margin-bottom: 6px; }
+  .failed .err { font-size: 12.5px; color: var(--neg); margin-bottom: 10px; }
+  .rawev { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-md); padding: 8px 18px; }
+  .rawev .row { display: grid; grid-template-columns: 52px 1fr; gap: 10px; padding: 7px 0; border-top: 1px solid var(--line-soft); font-size: 13px; }
+  .rawev .row:first-child { border-top: 0; }
+  .rawev .t { font-family: var(--mono); font-size: 11px; color: var(--faint); padding-top: 2px; }
+
+  .toast { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%) translateY(20px); opacity: 0; pointer-events: none; background: var(--ink); color: #fff; padding: 10px 14px; border-radius: 10px; font-size: 13px; display: flex; gap: 14px; align-items: center; transition: all .22s var(--ease); z-index: 20; }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); pointer-events: auto; }
+  .hidden { display: none !important; }
+  .loading { display: inline-flex; gap: 8px; align-items: center; color: var(--faint); font-size: 13px; padding: 30px 0; justify-content: center; width: 100%; }
+  .spin { width: 14px; height: 14px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: sp .8s linear infinite; }
+  @keyframes sp { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+<aside class="side">
+  <div class="brand">专注<em>.</em> 任务</div>
+  <nav class="nav">
+    <button>我的计划</button>
+    <button>目标</button>
+    <button>习惯</button>
+    <button>番茄专注</button>
+    <button>统计</button>
+    <button class="is-active">晚报</button>
+    <button>今日灵感</button>
+    <button>记账本</button>
+    <button>设置</button>
+  </nav>
+  <div class="side-foot">晚报模块演示 · 内嵌三期示例数据<br>所有操作只改页面状态</div>
+</aside>
+
+<main>
+  <div class="overline">EVENING PAPER</div>
+  <h1>晚报</h1>
+  <div class="motto"><b>今天的事，今晚编成报。</b>AI 编辑室每日 23:30 付印，一天一期，付印不改。</div>
+
+  <div class="paperbar">
+    <button class="icon-btn" id="prevBtn" onclick="shift(1)">‹</button>
+    <div class="day-title" id="dayTitle"></div>
+    <button class="icon-btn" id="nextBtn" onclick="shift(-1)">›</button>
+    <span class="chip accent" id="noChip"></span>
+    <span class="chip" id="printChip"></span>
+    <span class="chip warn hidden" id="freshChip">未读</span>
+    <span class="spacer"></span>
+    <button class="ghost" id="regenBtn" onclick="regen()">再排一版</button>
+  </div>
+
+  <div id="paper"></div>
+</main>
+
+<div class="toast" id="toast"><span id="toastMsg"></span></div>
+
+<script>
+/* ───────── 示例数据：三期（两期正常 + 一期失败） ───────── */
+const ISSUES = [
+  {
+    date: '2026-12-03', wd: '星期四', no: 14, ver: 1, status: 'ok', printed: '23:30', fresh: true,
+    meta: { events: 14, parts: '任务 5 · 灵感 3 · 专注 4 · 习惯 1 · 账目 1', secs: 8.2, used: 6 },
+    headline: {
+      kicker: '头条 · 目标进展',
+      title: '一天走完「写-扫-读-改」：灵感模块上线',
+      lead: '从早上的命名纠结，到晚间五轮交互打磨，「今日灵感」完成从想法到上线的全过程：Markdown 编辑器、标签归组、展开阅读逐一定型，代码已推送生产。目标「ToDoDay 2.0」进度推进至 80%。',
+      sources: [['目标', 'ToDoDay 2.0'], ['任务', '灵感模块上线'], ['灵感', '命名纠结']],
+    },
+    sections: [
+      { name: '进展', items: [
+        { id: 'a1', title: '理财研究立项：100 篇财报阅读计划', lead: '灵感落笔即成计划——「读 100 篇公司财报」在理财标签下成形，已具备升级为正式目标的雏形。', sources: [['灵感', '读 100 篇公司财报']] },
+        { id: 'a2', title: '专注 150 分钟，超本周均值四成', lead: '6 个番茄全部投在灵感模块上，是本周单日最高产出。', sources: [['番茄专注', '6 个']] },
+        { id: 'a3', title: '部署收尾：今日灵感推送至生产', lead: 'migration 0018 随启动自动应用，服务器冒烟 14 项全过。', sources: [['任务', '部署服务器']] },
+      ]},
+      { name: '灵感速递', items: [
+        { id: 'b1', title: '五种交易风格与情绪溢价', lead: '今天最长的一条思考：短线交易的每个关键动作，「情绪上舒服的选择」恰好都是「逻辑上错误的选择」。值得周末展开成文。', sources: [['灵感', '交易风格']] },
+      ]},
+    ],
+    numbers: [['专注', '150′', '6 个番茄 · 超周均 40%'], ['习惯', '2/3', '阅读未完成'], ['支出', '¥86', '餐饮 52 · 交通 34'], ['连续出版', '12 天', '晚报全勤']],
+    tomorrow: ['「写周报」明天到期', '里程碑「灰度发布」后天截止', '周五惯例：健身（习惯）'],
+    skipped: [
+      ['习惯 · 阅读打卡', '常规打卡'], ['账目 · 午餐 ¥32', '例行账目'], ['账目 · 地铁 ¥6', '例行账目'],
+      ['任务 · 回复邮件', '琐事'], ['任务 · 取快递', '琐事'], ['专注 · 午后第 4 个番茄', '已并入专注条目'],
+      ['灵感 · 午饭吃什么', '过短'], ['目标 · 查看进度', '浏览行为'],
+    ],
+  },
+  {
+    date: '2026-12-02', wd: '星期三', no: 13, ver: 1, status: 'ok', printed: '23:30', fresh: false,
+    meta: { events: 9, parts: '任务 4 · 灵感 2 · 专注 2 · 账目 1', secs: 6.7, used: 5 },
+    headline: {
+      kicker: '头条 · 设计定稿',
+      title: '目标甘特图重设计定稿：视窗轴 + 双层刻度尺',
+      lead: '纠缠两天的目标进度可视化今天收敛：完成折叠、视窗轴、双层刻度尺三件套定稿并提交，目标页信息密度降了一半。',
+      sources: [['目标', 'ToDoDay 2.0'], ['任务', '甘特重设计']],
+    },
+    sections: [
+      { name: '进展', items: [
+        { id: 'c1', title: '记账本拆分为总览与预算两视图', lead: '流水分析与分类预算分家，各管各的口径。', sources: [['任务', '记账本拆视图']] },
+        { id: 'c2', title: '邮件导入修复三则上线', lead: 'IDLE 断连退避与授权码掩码两处修补随部署生效。', sources: [['任务', '邮件导入修复']] },
+      ]},
+      { name: '灵感速递', items: [
+        { id: 'c3', title: '拿铁因子：连续 3 月上涨的类目值得点出', lead: '记账本月报的一个候选提示位，等数据再攒一个月验证。', sources: [['灵感', '拿铁因子']] },
+      ]},
+    ],
+    numbers: [['专注', '100′', '4 个番茄'], ['习惯', '3/3', '全勤'], ['支出', '¥122', '购物 78 · 餐饮 44'], ['连续出版', '11 天', '晚报全勤']],
+    tomorrow: ['「灵感模块联调」明天到期', '周四惯例：阅读（习惯）'],
+    skipped: [['习惯 · 阅读打卡', '常规打卡'], ['账目 · 咖啡 ¥18', '例行账目'], ['任务 · 回消息', '琐事'], ['灵感 · 天气不错', '过短']],
+  },
+  {
+    date: '2026-12-01', wd: '星期二', no: 12, ver: 0, status: 'failed', printed: '23:30', fresh: false,
+    error: '模型响应超时（30s），已按铁律降级为事件流水——不出假报纸。',
+    rawEvents: [
+      ['08:12', '灵感 · 新增「目标页进度环换水位」'],
+      ['09:40', '任务 · 完成「修复甘特图刻度尺」'],
+      ['12:20', '账目 · 午餐 ¥28'],
+      ['14:05', '专注 · 番茄 ×2（75 分钟）'],
+      ['18:30', '任务 · 新建「灵感模块联调」（明天到期）'],
+      ['21:15', '习惯 · 阅读打卡'],
+    ],
+  },
+];
+
+/* 再排一版的替换稿（演示「覆盖式重排」） */
+const REGEN_V2 = {
+  kicker: '头条 · 产品里程碑',
+  title: '灵感模块上线：从一句「我有个 idea」到生产环境',
+  lead: '第 2 版换了叙事角度：不再罗列过程，直接给结论——一天之内，灵感模块完成设计、实现、五轮交互打磨与部署，目标「ToDoDay 2.0」进度 80%。（本版覆盖 23:30 初版）',
+};
+
+/* ───────── 状态 ───────── */
+let cur = 0; // 0 = 最新一期
+const fb = {}; // `${date}:${itemId}` -> 'up' | 'down'
+const $ = id => document.getElementById(id);
+// 转义 & < > " '：文本与双引号 HTML 属性上下文都安全；数据不进内联 JS 字符串
+// （见 srcChips/fbBtns 的 data-* + this.dataset 写法），从根本上避开属性内注入。
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+function shift(n) {
+  const next = cur + n;
+  if (next < 0 || next >= ISSUES.length) return;
+  cur = next;
+  render();
+}
+
+function srcChips(list) {
+  // 数据走 data-* 属性（HTML 转义即可），handler 里 this.dataset 读取——
+  // 不把值插进 onclick 的 JS 字符串，单引号/括号都无法逃逸。
+  return list.map(([t, l]) => `<button class="src" data-t="${esc(t)}" data-l="${esc(l)}" onclick="jumpSrc(this.dataset.t, this.dataset.l)">${esc(t)} · ${esc(l)}</button>`).join('');
+}
+function fbBtns(issue, id) {
+  const v = fb[issue.date + ':' + id];
+  return `<span class="fb">
+    ${v === 'down' ? '<span class="fb-note">将少报此类</span>' : ''}
+    <button class="${v === 'up' ? 'on-up' : ''}" data-d="${esc(issue.date)}" data-i="${esc(id)}" onclick="setFb(this.dataset.d, this.dataset.i, 'up')">👍 有用</button>
+    <button class="${v === 'down' ? 'on-down' : ''}" data-d="${esc(issue.date)}" data-i="${esc(id)}" onclick="setFb(this.dataset.d, this.dataset.i, 'down')">👎 少报</button>
+  </span>`;
+}
+function setFb(date, id, v) {
+  const k = date + ':' + id;
+  fb[k] = fb[k] === v ? undefined : v;
+  if (!fb[k]) delete fb[k];
+  render();
+  if (fb[k]) toast(v === 'up' ? '已记录，明晚的选题会参考' : '已记录：这类内容将少报');
+}
+function jumpSrc(t, l) { toast(`→ 跳转到 ${t} · ${l}（示意：溯源是防幻觉的交互形态）`); }
+
+function renderItem(issue, it) {
+  return `<div class="np-item">
+    <h3>${esc(it.title)}</h3>
+    <div class="lead">${esc(it.lead)}</div>
+    <div class="np-foot">${srcChips(it.sources)}${fbBtns(issue, it.id)}</div>
+  </div>`;
+}
+
+function render() {
+  const it = ISSUES[cur];
+  $('dayTitle').textContent = `${Number(it.date.slice(5, 7))}月${Number(it.date.slice(8))}日 ${it.wd}`;
+  $('noChip').textContent = `第 ${it.no} 期` + (it.ver > 1 ? ` · 第 ${it.ver} 版` : '');
+  $('printChip').textContent = it.status === 'failed' ? '付印失败' : `${it.printed} 付印`;
+  $('freshChip').classList.toggle('hidden', !it.fresh);
+  $('nextBtn').disabled = cur === 0;
+  $('prevBtn').disabled = cur === ISSUES.length - 1;
+  $('regenBtn').style.display = it.status === 'ok' && cur === 0 ? '' : 'none'; // 仅当期可重排
+
+  if (it.status === 'failed') { renderFailed(it); return; }
+
+  const m = it.meta;
+  let html = `<div class="masthead">本期基于 <b>${m.events}</b> 条事件（${esc(m.parts)}）｜ Kimi 成稿 ${m.secs}s ｜ 编辑室采用 <b>${m.used}/${m.events}</b></div>`;
+  html += `<div class="headline">
+    <div class="kicker">${esc(it.headline.kicker)}</div>
+    <h2>${esc(it.headline.title)}</h2>
+    <div class="lead">${esc(it.headline.lead)}</div>
+    <div class="np-foot">${srcChips(it.headline.sources)}${fbBtns(it, 'headline')}</div>
+  </div>`;
+  for (const s of it.sections) {
+    html += `<div class="sect"><div class="sect-title">${esc(s.name)}</div>${s.items.map(x => renderItem(it, x)).join('')}</div>`;
+  }
+  html += `<div class="sect"><div class="sect-title">数字版</div><div class="numbers">` +
+    it.numbers.map(([k, v, s]) => `<div class="num-card"><div class="k">${esc(k)}</div><div class="v">${esc(v)}</div><div class="s">${esc(s)}</div></div>`).join('') +
+    `</div></div>`;
+  html += `<div class="sect"><div class="sect-title">明日预告</div><div class="tmr">` +
+    it.tomorrow.map(t => `<div class="row">${esc(t)}</div>`).join('') + `</div></div>`;
+  html += `<details class="newsroom"><summary>编辑室：今日事件 ${m.events} 条，采用 ${m.used} 条 · 未采用 ${it.skipped.length} 条（点开看取舍）</summary>
+    <div class="skip">${it.skipped.map(([w, r]) => `<div class="row"><span>${esc(w)}</span><span class="why">${esc(r)}</span></div>`).join('')}</div>
+  </details>`;
+  $('paper').innerHTML = html;
+
+  // 未读 → 已读（演示：停留 2 秒视为读完）
+  if (it.fresh) setTimeout(() => { it.fresh = false; $('freshChip').classList.add('hidden'); toast('本期已读'); }, 2000);
+}
+
+function renderFailed(it) {
+  $('paper').innerHTML = `
+    <div class="failed">
+      <h2>本期排版失败</h2>
+      <div class="err">${esc(it.error)}</div>
+      <button class="primary" id="retryBtn" onclick="retry()">重新排版</button>
+    </div>
+    <div class="sect"><div class="sect-title">事件流水（兜底：无叙事，但事实完整）</div>
+    <div class="rawev">${it.rawEvents.map(([t, x]) => `<div class="row"><span class="t">${esc(t)}</span><span>${esc(x)}</span></div>`).join('')}</div></div>`;
+}
+
+function retry() {
+  $('retryBtn').disabled = true;
+  $('retryBtn').textContent = '排版中…';
+  setTimeout(() => {
+    const it = ISSUES[cur];
+    it.status = 'ok'; it.ver = 1; it.printed = '12-03 15:22 补印';
+    it.meta = { events: 6, parts: '任务 3 · 灵感 1 · 专注 1 · 账目 1', secs: 5.1, used: 3 };
+    it.headline = {
+      kicker: '头条 · 补印',
+      title: '系统维护日：甘特刻度尺修复上线',
+      lead: '（补印版）周二事件不多但扎实：甘特图刻度尺修复上线，灵感模块完成联调排期，专注 75 分钟。',
+      sources: [['任务', '修复甘特图刻度尺'], ['专注', '2 个番茄']],
+    };
+    it.sections = [{ name: '进展', items: [
+      { id: 'd1', title: '灵感模块联调排期至周三', lead: '新建任务「灵感模块联调」，次日到期。', sources: [['任务', '灵感模块联调']] },
+    ]}];
+    it.numbers = [['专注', '75′', '2 个番茄'], ['习惯', '1/1', '阅读完成'], ['支出', '¥28', '餐饮'], ['连续出版', '10 天', '补印计入']];
+    it.tomorrow = ['「灵感模块联调」明天到期'];
+    it.skipped = [['账目 · 午餐 ¥28', '例行账目'], ['习惯 · 阅读打卡', '常规打卡'], ['灵感 · 进度环换水位', '已并入头条']];
+    render();
+    toast('补印完成——失败期补排不算改报，算补印');
+  }, 1400);
+}
+
+function regen() {
+  $('regenBtn').disabled = true;
+  $('paper').innerHTML = `<div class="loading"><span class="spin"></span>编辑室重排中：同一批事件，换个叙事角度…</div>`;
+  setTimeout(() => {
+    const it = ISSUES[0];
+    it.headline = { ...it.headline, ...REGEN_V2 };
+    it.ver = 2; it.printed = '15:20';
+    $('regenBtn').disabled = false;
+    render();
+    toast('已覆盖 23:30 初版 · 历史版本不保留（当期可重排，付印即定稿）');
+  }, 1400);
+}
+
+/* ───────── toast ───────── */
+let toastTimer;
+function toast(msg) {
+  $('toastMsg').textContent = msg;
+  $('toast').classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => $('toast').classList.remove('show'), 3600);
+}
+
+render();
+</script>
+</body>
+</html>

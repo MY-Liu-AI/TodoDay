@@ -82,7 +82,8 @@ async function runQuadrant() {
   }
 }
 const progress = computed(() => 1 - fs.remaining / POMODORO_SEC);
-const R = 88;
+/* 窄列里的紧凑环：R=76（连边 168px），配 .focus-clock 36px。 */
+const R = 76;
 const CIRC = 2 * Math.PI * R;
 
 const hint = computed(() => {
@@ -159,7 +160,53 @@ onMounted(() => loadStats());
 
 <template>
   <div class="focus-layout">
+    <!-- 左宽列：今天要处理的事（页面主角，整列高度都给列表）。 -->
     <section class="focus-main">
+      <div class="focus-picker">
+        <div class="overview-heading">
+          <h2>{{ C.focusTodayList }}</h2>
+          <span>{{ todayTasks.length }} {{ C.tasks }}</span>
+          <button
+            class="text-button focus-quad-toggle"
+            :disabled="quadLoading || !todayTasks.length"
+            @click="runQuadrant"
+          >
+            {{ quadLoading ? C.focusQuadrantRunning : C.focusQuadrantRun }}
+          </button>
+        </div>
+        <p v-if="quadError" role="alert" class="storage-warning">
+          {{ C.focusQuadrantFailed }}：{{ quadError }}
+          <button class="text-button" @click="runQuadrant">{{ C.retry }}</button>
+        </p>
+        <div v-if="!todayTasks.length" class="agenda-empty">{{ C.focusEmpty }}</div>
+        <div v-else class="focus-task-list">
+          <FocusTaskRow
+            v-for="(i, idx) in todayTasks"
+            :key="i.id"
+            :i="i"
+            :quad="quadItems[i.id] || null"
+            :can-up="idx > 0"
+            :can-down="idx < todayTasks.length - 1"
+            @move="(dir) => moveTask(i, dir)"
+          />
+        </div>
+      </div>
+
+      <!-- 今日记录与列表同属「做什么/做了什么」，放左列填充空间。 -->
+      <div class="grouphead"><span>{{ C.focusTodaySessions }}</span></div>
+      <p v-if="!fs.stats?.sessions.length" class="agenda-empty">{{ C.focusNoSessions }}</p>
+      <div v-else class="focus-sessions">
+        <div v-for="s in fs.stats!.sessions" :key="s.id" class="focus-session" :class="'is-' + s.status">
+          <span class="focus-session-time">{{ fmtTime(s.endedAt) }}</span>
+          <span class="focus-session-title">{{ s.taskTitle || C.focusNoTask }}</span>
+          <span class="focus-session-dur">{{ fmtDuration(s.durationSec) }}</span>
+          <span class="focus-session-badge">{{ s.status === "completed" ? "🍅" : C.focusPartial }}</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- 右窄列：计时器 + 读数，整体 sticky——长列表滚动时计时器常驻。 -->
+    <section class="focus-side">
       <div class="focus-timer" :class="'is-' + fs.phase">
         <div class="focus-ring">
           <svg :width="R * 2 + 16" :height="R * 2 + 16" :viewBox="`0 0 ${R * 2 + 16} ${R * 2 + 16}`" aria-hidden="true">
@@ -217,38 +264,6 @@ onMounted(() => loadStats());
         </p>
       </div>
 
-      <div class="focus-picker">
-        <div class="overview-heading">
-          <h2>{{ C.focusTodayList }}</h2>
-          <span>{{ todayTasks.length }} {{ C.tasks }}</span>
-          <button
-            class="text-button focus-quad-toggle"
-            :disabled="quadLoading || !todayTasks.length"
-            @click="runQuadrant"
-          >
-            {{ quadLoading ? C.focusQuadrantRunning : C.focusQuadrantRun }}
-          </button>
-        </div>
-        <p v-if="quadError" role="alert" class="storage-warning">
-          {{ C.focusQuadrantFailed }}：{{ quadError }}
-          <button class="text-button" @click="runQuadrant">{{ C.retry }}</button>
-        </p>
-        <div v-if="!todayTasks.length" class="agenda-empty">{{ C.focusEmpty }}</div>
-        <div v-else class="focus-task-list">
-          <FocusTaskRow
-            v-for="(i, idx) in todayTasks"
-            :key="i.id"
-            :i="i"
-            :quad="quadItems[i.id] || null"
-            :can-up="idx > 0"
-            :can-down="idx < todayTasks.length - 1"
-            @move="(dir) => moveTask(i, dir)"
-          />
-        </div>
-      </div>
-    </section>
-
-    <section class="focus-side">
       <p v-if="fs.loadError" role="alert" class="storage-warning">
         {{ fs.loadError }}
         <button class="text-button" @click="loadStats(true)">{{ C.retry }}</button>
@@ -299,17 +314,6 @@ onMounted(() => loadStats());
             <template v-if="p.ts === TODAY">{{ C.today }}</template>
             <template v-else-if="new Date(p.ts).getDay() === 1">{{ new Date(p.ts).getDate() }}</template>
           </span>
-        </div>
-      </div>
-
-      <div class="grouphead"><span>{{ C.focusTodaySessions }}</span></div>
-      <p v-if="!fs.stats?.sessions.length" class="agenda-empty">{{ C.focusNoSessions }}</p>
-      <div v-else class="focus-sessions">
-        <div v-for="s in fs.stats!.sessions" :key="s.id" class="focus-session" :class="'is-' + s.status">
-          <span class="focus-session-time">{{ fmtTime(s.endedAt) }}</span>
-          <span class="focus-session-title">{{ s.taskTitle || C.focusNoTask }}</span>
-          <span class="focus-session-dur">{{ fmtDuration(s.durationSec) }}</span>
-          <span class="focus-session-badge">{{ s.status === "completed" ? "🍅" : C.focusPartial }}</span>
         </div>
       </div>
     </section>

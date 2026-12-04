@@ -145,6 +145,14 @@
 - 真实服务冒烟（临时脚本，已清理）：注册 → 未登录 401 → 创建 → 幂等重放（同 clientId 不同 body 仍返回原行）→ 列表 → 编辑 v2 → 过期 version 409 → 空正文 400 → 软删消失 → 恢复回来 → 跨工作区 403 → 前端 `dist/` 可达 → **重启后数据仍在且为最新版**，14 项全过。
 - **未实现**（保持简约，后续按需再加）：灵感 → 任务的一键转化（设计稿 §5：避免跨模块写路径，先复制进快速添加）；全文搜索用 SQLite FTS5（当前前端在已加载列表内过滤，量小够用）；分页（超 500 条需加）；编辑草稿的跨页面保留。
 
+**任务 Markdown 正文（2026-12-04）**
+- 需求：目标页里程碑下新建的任务需要编辑功能，点击进 MD 编辑器；二轮反馈「不要在弹框中编辑，跳转到新的页面中编辑，可以返回」。最终形态：**创建走 TaskDialog 弹框（快：标题/日期/优先级），编辑走 TaskEditView 整页（深：大标题 + 元信息 + MdEditor 大编辑器 + 返回）**——所有编辑入口（清单任务点击、日历议程点击、目标页里程碑任务「编辑」按钮）统一进页面。
+- 数据：`tasks.body`（migration 0019，含 down：DROP COLUMN），TEXT NOT NULL DEFAULT ''；≤4000 字在 API 层校验（与今日灵感同约定）；与标题共用 updateTask 乐观并发（409 回执 ConflictError 携带最新任务含 body）；不单独记 task_events；legacy 导入不带 body（零值）。
+- 前端：`components/MdEditor.vue` 可复用 Markdown 编辑器——**编辑即预览（块模型，三轮定稿）**：`splitBlocks`（lib/markdown.js，与 renderMd 同一边界规则、join 幂等）把源码切块，文档永远是渲染态，点哪块哪块变 textarea（失焦/Ctrl+Enter 提交、Esc 取消、空块提交即删、末尾「＋添加段落」），任务 checkbox 渲染态直接可勾（renderMd `taskHook` + data-n，回写该块源码），工具栏 12 键作用于激活块（`@mousedown.prevent` 防止点击工具栏触发失焦提交）。**不用 contenteditable**：中文输入法合成事件下重渲染极易丢字，每块一个原生 textarea，IME/选区零风险。`components/TaskEditView.vue` 整页编辑器（顶栏返回/删除/保存 + 页面级 Ctrl+Enter，块内 Ctrl+Enter 提交块并 stopPropagation），以**覆盖层**形式渲染（不卸载底层页面——首版用 v-else-if 替换页面链，返回时目标详情状态丢失，Playwright 驱动抓到后改为覆盖层）；目标页「编辑」经 store 信号 `requestTaskEdit`（与 requestOpenGoal 同模式）由 App 打开编辑页。
+- 踩坑记录：① 预览渲染区落在 `.form-field` 内时，`.form-field input`（width:100%/min-height:42px）会把渲染出的任务 checkbox 撑成巨框——`.insp-md .taskcb` 已加属性重置；② 整页编辑器若用 v-else-if 替换页面链会卸载底层组件、丢失详情页状态，必须用覆盖层。
+- 测试：后端 `api/tasks_body_test.go`（创建携带/幂等重放含正文/列表返回/编辑更新/409 回执含 body/清空合法/超 4000 字 400）、migrate 版本 19；前端 `tests/taskbody.test.mjs` 契约 4 条（Wire/Item 携带 b 且 create+update 双路上送、编辑页 MdEditor + 保存/返回/删除、编辑入口全路由到编辑页且 TaskDialog 不再内嵌编辑器、MdEditor 块模型契约——splitBlocks/taskHook/无独立预览栏/工具栏 mousedown.prevent）、inspiration.test 增 splitBlocks 边界与幂等用例；goals.test 页头隐藏断言同步加 taskEditor 条件。**已执行（2026-12-04）**：`go test ./...` 全绿、`npm test` 169 条全过、typecheck/build 通过；真实服务 + Playwright 三轮驱动（弹框版 → 整页版 → 编辑即预览版）：渲染态块数核对、点块出源码、失焦重渲染、渲染态勾选任务、加段落渲染 strong、保存后服务端核对，截图复核。
+- **未实现**：列表行的「有正文」指示标（正文只在编辑页可读）；正文全文搜索（listTasks 的 q 只搜标题/分组）；MdEditor 尚未回接到今日灵感编辑器（两处工具栏代码暂存重复，下次动灵感页时收敛）。
+
 ## 环境变量与启动（名称，非密钥值）
 
 | 变量 | 默认 | 用途 |
@@ -162,7 +170,7 @@
 
 ## migration / 回滚 / 备份
 
-- 启动时自动执行未应用的 up migration；每个 migration 有对应 down SQL（有测试强制 up/down 成对）；`store.RollbackAll()`（测试覆盖）可全部回退，含删除 schema_migrations。当前版本：0001_init、0002_focus、0003_assistant_config、0004_goals、0005_goal_group、0006_ledger、0007_goal_strategy、0008_goal_milestones、0009_goal_routines（习惯拆分后由 0013 建空表回滚，不再使用）、0010_mail_config、0011_mail_seen、0012_mail_auth、0013_habits（含 down：goal_routines 数据迁入 habits、tasks/goal_tasks 重建加 habit_id、旧并行目标归档）、0014_mail_senders（含 down：预筛来源清单列）、0015_mail_drop_keywords（含 down：下线关键词预筛列）、0016_ledger_budgets、0017_ledger_categories、0018_inspiration（含 down：今日灵感，纯新增模块）。
+- 启动时自动执行未应用的 up migration；每个 migration 有对应 down SQL（有测试强制 up/down 成对）；`store.RollbackAll()`（测试覆盖）可全部回退，含删除 schema_migrations。当前版本：0001_init、0002_focus、0003_assistant_config、0004_goals、0005_goal_group、0006_ledger、0007_goal_strategy、0008_goal_milestones、0009_goal_routines（习惯拆分后由 0013 建空表回滚，不再使用）、0010_mail_config、0011_mail_seen、0012_mail_auth、0013_habits（含 down：goal_routines 数据迁入 habits、tasks/goal_tasks 重建加 habit_id、旧并行目标归档）、0014_mail_senders（含 down：预筛来源清单列）、0015_mail_drop_keywords（含 down：下线关键词预筛列）、0016_ledger_budgets、0017_ledger_categories、0018_inspiration（含 down：今日灵感，纯新增模块）、0019_tasks_body（含 down：tasks 加 Markdown 正文列）。
 - **备份时必须同时备份 `TODO_CONFIG_KEY`**：只备份数据库文件而丢了主密钥，`workspace_assistant_config` 里的两个 `*_enc` 列就是一堆解不开的字节。
 - 备份：直接复制 SQLite 数据库文件（WAL 模式下先 `PRAGMA wal_checkpoint(FULL)` 或随文件复制 `-wal`/`-shm`）；或 `VACUUM INTO 'backup.db'`。**实测提醒**：本服务用单连接且很少触发自动 checkpoint，一个全新库在短时间内**全部数据（含 migration 建的表）都只在 `-wal` 里**，主 `.db` 文件可能只有 4KB 空壳。只复制 `.db` 不复制 `-wal` 等于备份了一个空库——这一点在做加密落库验证时被实际踩到，故在此明示。
 - 回滚代码：checkout 上一版本 tag/commit，二进制与数据库文件一起回退；migration 只增不改，旧代码兼容新库的风险限于新增表/列（当前无此类变更）。

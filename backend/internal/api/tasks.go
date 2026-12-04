@@ -3,6 +3,7 @@ package api
 import (
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"tododay/internal/store"
@@ -11,11 +12,14 @@ import (
 const maxBatch = 500
 
 // parseTaskInput validates the shared task fields carried by create/update/import.
+// b 是任务的 Markdown 正文（描述），可空，上限 4000 字（与今日灵感同一约定：
+// 正文不是文档，超了说明该拆任务）。
 func parseTaskInput(w http.ResponseWriter, in struct {
 	T   string `json:"t"`
 	P   int    `json:"p"`
 	Due string `json:"due"`
 	G   string `json:"g"`
+	B   string `json:"b"`
 }) (store.TaskInput, bool) {
 	title, ok := cleanTitle(in.T)
 	if !ok {
@@ -36,7 +40,12 @@ func parseTaskInput(w http.ResponseWriter, in struct {
 		writeError(w, http.StatusBadRequest, "validation_failed", "日期需为 YYYY-MM-DD")
 		return store.TaskInput{}, false
 	}
-	return store.TaskInput{Title: title, Priority: p, Due: due, Group: group}, true
+	body := strings.TrimSpace(in.B)
+	if len([]rune(body)) > 4000 {
+		writeError(w, http.StatusBadRequest, "validation_failed", "正文过长（4000 字上限）")
+		return store.TaskInput{}, false
+	}
+	return store.TaskInput{Title: title, Priority: p, Due: due, Group: group, Body: body}, true
 }
 
 type taskPayload struct {
@@ -44,6 +53,7 @@ type taskPayload struct {
 	P   int    `json:"p"`
 	Due string `json:"due"`
 	G   string `json:"g"`
+	B   string `json:"b"`
 }
 
 func (s *Server) listTasks(w http.ResponseWriter, r *http.Request, u *store.User, wid int64) {

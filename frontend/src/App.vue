@@ -59,6 +59,7 @@ import GoalsView from "./components/GoalsView.vue";
 import HabitsView from "./components/HabitsView.vue";
 import InspirationView from "./components/InspirationView.vue";
 import LedgerView from "./components/LedgerView.vue";
+import TaskEditView from "./components/TaskEditView.vue";
 import { fs, restore as restoreFocus, fmtClock } from "./focus";
 
 const page = ref<"tasks" | "focus" | "goals" | "habits" | "ledger" | "inspiration" | "stats">("tasks");
@@ -96,6 +97,15 @@ watch(
     if (st.settingsReqSeq > 0 && st.settingsReqWhich) openSettings(st.settingsReqWhich);
   },
 );
+/* 目标页里程碑任务行点「编辑」：从 st.items 找到完整任务（含 body/version）
+   打开任务编辑页（整页 MD 编辑器）。 */
+watch(
+  () => st.taskEditSeq,
+  () => {
+    const item = st.items.find((i) => i.id === st.taskEditId);
+    if (st.taskEditSeq > 0 && item) taskEditor.value = { ...item };
+  },
+);
 type MenuStatus = { state: "running" | "stopped" | "error" | "none" | "ready"; label: string };
 const botStatus = computed<MenuStatus>(() => {
   const v = st.assistant;
@@ -123,6 +133,9 @@ const calendarDay = ref(TODAY);
 const draft = ref("");
 const error = ref("");
 const editing = ref<Item | null>(null);
+/* 任务编辑页（整页）：非空时主区渲染 TaskEditView，编辑既有任务；
+   与 editing（新建弹框）互斥——创建走弹框，编辑进页面。 */
+const taskEditor = ref<Item | null>(null);
 const exporting = ref(false);
 const theme = ref<"light" | "dark">(
   (() => {
@@ -191,6 +204,7 @@ function msMarker(goalTitle: string, msTitle: string, kind: "s" | "d", dateStr: 
     p: 3,
     due: midnight(new Date(y, m - 1, d)),
     g: group || C.personal,
+    b: "",
     done: false,
     at: 0,
     version: 0,
@@ -214,7 +228,7 @@ function onCalendarEdit(i: Item) {
     requestOpenGoal(Number(i.id.split("_")[2]));
     return;
   }
-  editing.value = i;
+  taskEditor.value = { ...i };
 }
 
 /* 页头文案（单行 slim 版）：标题与同排副标题在左，主操作在右。
@@ -237,7 +251,7 @@ function toggle(i: Item) {
 }
 
 function newTask(due = 0) {
-  editing.value = { id: "", t: "", due, g: C.personal, p: 3, done: false, at: 0, version: 0 };
+  editing.value = { id: "", t: "", due, g: C.personal, p: 3, b: "", done: false, at: 0, version: 0 };
 }
 
 function clear() {
@@ -469,8 +483,8 @@ watch(
       </div>
     </aside>
     <main id="workspace" class="planner-workspace">
-      <!-- 目标详情页自带标题与返回入口，页头整块隐藏。 -->
-      <header v-if="page !== 'goals' || !st.goalsViewing" class="workspace-header">
+      <!-- 目标详情页自带标题与返回入口，页头整块隐藏；任务编辑页同理。 -->
+      <header v-if="(page !== 'goals' || !st.goalsViewing) && !taskEditor" class="workspace-header">
         <div class="workspace-header-text">
           <h1>{{ meta.title }}</h1>
           <p>{{ meta.subtitle }}</p>
@@ -480,6 +494,10 @@ watch(
         {{ st.loadError }}
         <button class="text-button" @click="retryLoad">{{ C.retry }}</button>
       </p>
+      <!-- 任务编辑页（整页覆盖层）：所有「编辑既有任务」入口都到这里。
+           用覆盖层而非替换页面链——底层页面保持挂载，返回时目标详情等
+           内部状态不丢。 -->
+      <TaskEditView v-if="taskEditor" :item="taskEditor" @close="taskEditor = null" />
       <template v-if="page === 'tasks'">
         <div class="workspace-toolbar">
           <div class="view-switch" aria-label="plan">
@@ -589,7 +607,7 @@ watch(
                 :items="shown"
                 :sort="st.sort"
                 @toggle="toggle"
-                @edit="(i) => (editing = i)"
+                @edit="(i) => (taskEditor = { ...i })"
                 @reorder="(from, to) => reorderTasks(from, to)"
               />
               <div v-else-if="!st.loading" class="task-empty">
